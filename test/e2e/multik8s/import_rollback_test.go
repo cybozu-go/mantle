@@ -14,7 +14,10 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-const rollbackTestPVCSize = "32Mi"
+const (
+	rollbackTestPVCSize        = "32Mi"
+	importDiffCompletedMessage = "mantle-e2e: rbd import-diff completed"
+)
 
 var _ = Describe("import job rollback", Label("import-rollback"), func() {
 	// An import Job for an incremental backup must not corrupt the
@@ -211,4 +214,74 @@ rbd(){
 		// same contents, including the holes, as the one in the primary cluster.
 		EnsureBackupContentIdentical(namespace, pvcName, backupName)
 	})
+
+	// An import Job may run again from the beginning after rbd import-diff
+	// has created the end snapshot, e.g., when its Pod is lost by a node
+	// failure.
+	DescribeTable("should complete the backup even if the import Job runs again after rbd import-diff completes",
+		func(ctx SpecContext, incremental bool) {
+			namespace := util.GetUniqueName("ns-")
+			pvcName := util.GetUniqueName("pvc-")
+			backupName := util.GetUniqueName("mb-")
+
+			SetupNamespaces(namespace)
+			CreatePVC(ctx, PrimaryK8sCluster, namespace, pvcName, SCName1)
+			WriteRandomDataToPV(ctx, PrimaryK8sCluster, namespace, pvcName)
+			if incremental {
+				CreateMantleBackupAndWaitSynced(ctx, namespace, pvcName, util.GetUniqueName("mb-"))
+				WriteRandomDataToPV(ctx, PrimaryK8sCluster, namespace, pvcName)
+			}
+
+			script := fmt.Sprintf(`#!/bin/bash
+rbd_path=$(which rbd)
+rbd(){
+	if [ "$1" = "import-diff" ]; then
+		${rbd_path} "$@" || return
+		echo "%s"
+		sleep infinity
+	fi
+	${rbd_path} "$@"
+}
+%s`, importDiffCompletedMessage, controller.EmbedJobImportScript)
+			ChangeComponentJobScript(ctx, SecondaryK8sCluster, controller.EnvImportJobScript,
+				namespace, backupName, 0, &script)
+			defer ChangeComponentJobScript(ctx, SecondaryK8sCluster, controller.EnvImportJobScript,
+				namespace, backupName, 0, nil)
+
+			CreateMantleBackup(PrimaryK8sCluster, namespace, pvcName, backupName)
+
+			By("waiting for rbd import-diff in the import Job of part=0 to complete")
+			var secondaryMB *mantlev1.MantleBackup
+			Eventually(ctx, func(g Gomega) {
+				var err error
+				secondaryMB, err = GetMB(SecondaryK8sCluster, namespace, backupName)
+				g.Expect(err).NotTo(HaveOccurred())
+
+				stdout, _, err := Kubectl(SecondaryK8sCluster, nil, "logs", "-n", CephCluster1Namespace,
+					"job/"+controller.MakeImportJobName(secondaryMB, 0))
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(string(stdout)).To(ContainSubstring(importDiffCompletedMessage))
+			}, "10m", "5s").Should(Succeed())
+
+			// Run the import Job again from the beginning with the original
+			// script, as if its Pod were replaced after a node failure.
+			ChangeComponentJobScript(ctx, SecondaryK8sCluster, controller.EnvImportJobScript,
+				namespace, backupName, 0, nil)
+			_, _, err := Kubectl(SecondaryK8sCluster, nil, "delete", "-n", CephCluster1Namespace,
+				"--cascade=foreground", "job", controller.MakeImportJobName(secondaryMB, 0))
+			Expect(err).NotTo(HaveOccurred())
+
+			WaitMantleBackupSynced(namespace, backupName)
+
+			primaryMB, err := GetMB(PrimaryK8sCluster, namespace, backupName)
+			Expect(err).NotTo(HaveOccurred())
+			secondaryMB, err = GetMB(SecondaryK8sCluster, namespace, backupName)
+			Expect(err).NotTo(HaveOccurred())
+			WaitTemporaryResourcesDeleted(ctx, primaryMB, secondaryMB)
+
+			EnsureBackupContentIdentical(namespace, pvcName, backupName)
+		},
+		Entry("full backup", false),
+		Entry("incremental backup", true),
+	)
 })
