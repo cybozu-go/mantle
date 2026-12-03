@@ -227,7 +227,7 @@ func CreateNamespace(clusterNo int, name string) error {
 func ApplyRBDPoolAndSCTemplate(clusterNo int, namespace string) error {
 	manifest := fmt.Sprintf(
 		testRBDPoolSCTemplate, namespace,
-		namespace, namespace, namespace, namespace)
+		namespace, namespace, namespace, namespace, namespace)
 	_, _, err := Kubectl(clusterNo, []byte(manifest), "apply", "-n", namespace, "-f", "-")
 	if err != nil {
 		return err
