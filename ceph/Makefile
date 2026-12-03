@@ -15,8 +15,8 @@ export MINIKUBE_HOME
 .PHONY: build
 build: ceph-custom.tar packages/touch
 
-ceph-custom.tar: Dockerfile $(PATCH_FILES)
-	docker build -f Dockerfile -t ceph-custom .
+ceph-custom.tar: Dockerfile $(PATCH_FILES) ../versions.mk
+	docker build -f Dockerfile --build-arg CEPH_TAG=$(CEPH_IMAGE_VERSION) -t ceph-custom .
 	docker save ceph-custom -o $@
 
 packages/touch: ceph-custom.tar

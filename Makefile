@@ -164,6 +164,7 @@ check-uncommitted: ## Check if latest generated artifacts are committed.
 ##@ Build
 
 DOCKER_BUILD_ARGS := --build-arg 'GOPROXY=$(GOPROXY)'
+DOCKER_BUILD_ARGS += --build-arg 'EXPORT_DIFF_VERSION=$(EXPORT_DIFF_VERSION)'
 ifneq ($(wildcard $(HOME)/.netrc),)
 DOCKER_BUILD_ARGS += --secret 'id=netrc,src=$(HOME)/.netrc'
 endif

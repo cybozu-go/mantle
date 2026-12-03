@@ -8,9 +8,6 @@ toolbox:
   enabled: true
   resources: null
 
-cephImage:
-  tag: v20.2.1
-
 cephClusterSpec:
   dataDirHostPath: /var/lib/rook
   mon:
