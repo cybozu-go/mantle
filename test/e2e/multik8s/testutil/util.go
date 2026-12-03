@@ -282,7 +282,7 @@ func ApplyRBDPoolTemplate(clusterNo int, namespace string) error {
 
 func ApplySCTemplate(clusterNo int, name, clusterID, namespace string) error {
 	manifest := fmt.Sprintf(
-		testSCTemplate, name, clusterID, namespace, namespace, namespace)
+		testSCTemplate, name, clusterID, namespace, namespace, namespace, namespace)
 	_, _, err := Kubectl(clusterNo, []byte(manifest), "apply", "-n", namespace, "-f", "-")
 	if err != nil {
 		return err
