@@ -171,7 +171,7 @@ func applyPVCTemplate(namespace, name, storageClassName string) error {
 func applyRBDPoolAndSCTemplate(namespace, poolName, storageClassName string) error {
 	manifest := fmt.Sprintf(
 		testRBDPoolSCTemplate, poolName, namespace,
-		storageClassName, namespace, poolName, namespace, namespace, namespace)
+		storageClassName, namespace, poolName, namespace, namespace, namespace, namespace)
 	_, _, err := kubectlWithInput([]byte(manifest), "apply", "-n", namespace, "-f", "-")
 	if err != nil {
 		return err
