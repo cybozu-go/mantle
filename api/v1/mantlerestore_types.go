@@ -40,6 +40,9 @@ const (
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=mr
+// +kubebuilder:printcolumn:name="Backup",type="string",JSONPath=".spec.backup"
+// +kubebuilder:printcolumn:name="ReadyToUse",type="string",JSONPath=".status.conditions[?(@.type=='ReadyToUse')].status"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // MantleRestore is the Schema for the mantlerestores API
 type MantleRestore struct {
