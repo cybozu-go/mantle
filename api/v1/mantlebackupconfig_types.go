@@ -43,6 +43,11 @@ type MantleBackupConfigStatus struct {
 //+kubebuilder:object:root=true
 //+kubebuilder:subresource:status
 //+kubebuilder:resource:shortName=mbc
+//+kubebuilder:printcolumn:name="PVC",type="string",JSONPath=".spec.pvc"
+//+kubebuilder:printcolumn:name="Schedule",type="string",JSONPath=".spec.schedule"
+//+kubebuilder:printcolumn:name="Expire",type="string",JSONPath=".spec.expire"
+//+kubebuilder:printcolumn:name="Suspend",type="boolean",JSONPath=".spec.suspend"
+//+kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // MantleBackupConfig is the Schema for the mantlebackupconfigs API
 type MantleBackupConfig struct {

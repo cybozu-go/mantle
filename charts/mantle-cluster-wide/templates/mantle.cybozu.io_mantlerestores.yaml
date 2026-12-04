@@ -16,7 +16,17 @@ spec:
     singular: mantlerestore
   scope: Namespaced
   versions:
-  - name: v1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.backup
+      name: Backup
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='ReadyToUse')].status
+      name: ReadyToUse
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
     schema:
       openAPIV3Schema:
         description: MantleRestore is the Schema for the mantlerestores API
