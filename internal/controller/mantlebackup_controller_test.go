@@ -1739,6 +1739,7 @@ var _ = Describe("backupMetricsCollector", func() {
 	const (
 		creationMetric       = "mantle_backup_creation_timestamp_seconds"
 		syncCompletionMetric = "mantle_backup_sync_completion_timestamp_seconds"
+		infoMetric           = "mantle_backup_info"
 		namespace            = "ns"
 		pvcName              = "pvc"
 	)
@@ -1809,6 +1810,40 @@ var _ = Describe("backupMetricsCollector", func() {
 		Expect(got[syncCompletionMetric]).To(Equal(map[string]float64{
 			"mb-a": float64(syncedTime.Unix()),
 		}))
+		Expect(got[infoMetric]).To(Equal(map[string]float64{
+			"mb-a": 1,
+			"mb-b": 1,
+		}))
+	})
+
+	It("exports the UID and the spec of the MantleBackup as the labels of mantle_backup_info", func() {
+		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+		backup := newBackup("mb-a", creationTime, testManagedCephClusterID, false, false)
+		backup.UID = "mb-a-uid"
+		backup.Spec.Expire = "1d"
+		backup.Spec.TransferCompression = "zstd"
+		createMantleBackupInClient(ctrlClient, backup)
+		registry := prometheus.NewPedanticRegistry()
+		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
+
+		mfs, err := registry.Gather()
+		Expect(err).NotTo(HaveOccurred())
+
+		idx := slices.IndexFunc(mfs, func(mf *dto.MetricFamily) bool { return mf.GetName() == infoMetric })
+		Expect(idx).NotTo(Equal(-1))
+		Expect(mfs[idx].GetMetric()).To(HaveLen(1))
+		labels := map[string]string{}
+		for _, l := range mfs[idx].GetMetric()[0].GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+		Expect(labels).To(Equal(map[string]string{
+			"persistentvolumeclaim": pvcName,
+			"resource_namespace":    namespace,
+			"mantlebackup":          "mb-a",
+			"uid":                   "mb-a-uid",
+			"expire":                "1d",
+			"transfer_compression":  "zstd",
+		}))
 	})
 
 	It("does not export unmanaged, secondary-received, or deleting MantleBackups", func() {
@@ -1844,6 +1879,7 @@ var _ = Describe("backupMetricsCollector", func() {
 				"mb-a": float64(syncedTime.Unix()),
 				"mb-b": float64(syncedTime.Unix()),
 			},
+			infoMetric: {"mb-a": 1, "mb-b": 1},
 		}))
 
 		By("deleting mb-a, which stays with its finalizer")
@@ -1853,6 +1889,7 @@ var _ = Describe("backupMetricsCollector", func() {
 		Expect(gather(registry)).To(Equal(map[string]map[string]float64{
 			creationMetric:       {"mb-b": float64(creationTime.Add(time.Hour).Unix())},
 			syncCompletionMetric: {"mb-b": float64(syncedTime.Unix())},
+			infoMetric:           {"mb-b": 1},
 		}))
 
 		By("deleting mb-b, which is removed at once")
