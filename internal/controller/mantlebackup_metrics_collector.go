@@ -43,6 +43,7 @@ func (c *backupMetricsCollector) Start(ctx context.Context) error {
 func (c *backupMetricsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- metrics.BackupCreationTimestampSecondsDesc
 	ch <- metrics.BackupSyncCompletionTimestampSecondsDesc
+	ch <- metrics.BackupInfoDesc
 }
 
 func (c *backupMetricsCollector) Collect(ch chan<- prometheus.Metric) {
@@ -66,6 +67,8 @@ func (c *backupMetricsCollector) Collect(ch chan<- prometheus.Metric) {
 		labelValues := []string{backup.Spec.PVC, backup.GetNamespace(), backup.GetName()}
 		ch <- prometheus.MustNewConstMetric(metrics.BackupCreationTimestampSecondsDesc,
 			prometheus.GaugeValue, float64(backup.CreationTimestamp.Unix()), labelValues...)
+		ch <- prometheus.MustNewConstMetric(metrics.BackupInfoDesc, prometheus.GaugeValue, 1,
+			backup.Spec.PVC, backup.GetNamespace(), backup.GetName(), string(backup.GetUID()))
 
 		cond := meta.FindStatusCondition(backup.Status.Conditions, mantlev1.BackupConditionSyncedToRemote)
 		if cond != nil && cond.Status == metav1.ConditionTrue {
