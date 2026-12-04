@@ -48,8 +48,9 @@ Edit the following files.
 
 #### Depending tools
 
-Update all the tools in `versions.mk` to their latest versions, except Rook.
+Update all the tools in `versions.mk` to their latest versions, except Rook and Ceph.
 To change their versions, edit `versions.mk`.
+Rook and Ceph are updated separately. See [How to update Rook and Ceph](#how-to-update-rook-and-ceph).
 
 For minikube, after choosing a Minikube version, check the Kubernetes versions it supports in `https://github.com/kubernetes/minikube/blob/<minikube-release-tag>/pkg/minikube/constants/constants_kubernetes_versions.go`. For each target Kubernetes minor, set its newest stable patch version in the `kubernetes-version` matrix in `.github/workflows/e2e.yaml` and `.github/workflows/e2e-multiple-k8s-clusters.yaml`. Also set `KUBERNETES_VERSION` in `versions.mk`.
 
@@ -88,3 +89,17 @@ $ make generate
 #### Final check
 
 `git grep <the kubernetes version which support will be dropped>`, `git grep image:`, `git grep -i VERSION` and looking `versions.mk` might help to avoid overlooking necessary changes.
+
+## How to update Rook and Ceph
+
+### Rook
+
+Check the [Rook release notes](https://github.com/rook/rook/releases) and update `ROOK_CHART_VERSION` in `versions.mk`.
+Update the minimum Rook version in `README.md` if Mantle no longer works with the version listed there.
+
+### Ceph
+
+Choose a Ceph version listed as supported in the Rook documentation for the target Rook version.
+
+1. Update `CEPH_IMAGE_VERSION` in `versions.mk`, and release the custom `ceph rbd export-diff` command by following [ceph/README.md](../ceph/README.md).
+2. After the release, update `EXPORT_DIFF_VERSION` in `versions.mk` to the released version. Also update the `custom-ceph` stage in the `Dockerfile` if necessary, by referring to the [Dockerfile in neco-containers](https://github.com/cybozu/neco-containers/blob/main/ceph/Dockerfile).

@@ -29,7 +29,7 @@ git push origin --tags
 
 ### Update Dockerfile
 
-1. Update `CEPH_TAG` to the desired version.
+1. Update `CEPH_IMAGE_VERSION` in `versions.mk` to the desired version. It is passed to the Dockerfile as `CEPH_TAG`.
 2. If [`neco-containers/ceph/Dockerfile`](https://github.com/cybozu/neco-containers/blob/main/ceph/Dockerfile) or [`neco-containers/ceph/build.sh`](https://github.com/cybozu/neco-containers/blob/main/ceph/build.sh) is updated, update the Dockerfile in the same way.
 
 ### Update the others
@@ -79,7 +79,3 @@ You store the up-to-date export-diff.patch as [`ceph/export-diff.patch`](https:/
 6. Allow pushing to main branch by changing the value of "Enforcement status" to **Disabled** on [the corresponding ruleset](https://github.com/cybozu-go/mantle/settings/rules/3334068).
 7. Once a new tag is pushed, [GitHub Actions](https://github.com/cybozu-go/mantle/actions) automatically creates a draft release note for the tagged version, builds a tar archive for the new release, and attaches it to the release note.
   Visit [https://github.com/cybozu-go/mantle/releases] to check the result.
-
-### Apply new export-diff for mantle
-
-Update the `EXPORT_DIFF_VERSION` in the `Dockerfile` at the project root directory. Also, update `custom-ceph` stage if necessary by referring to the [Dockerfile in neco-containers](https://github.com/cybozu/neco-containers/blob/main/ceph/Dockerfile).
