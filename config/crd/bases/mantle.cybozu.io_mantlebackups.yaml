@@ -16,7 +16,26 @@ spec:
     singular: mantlebackup
   scope: Namespaced
   versions:
-  - name: v1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.pvc
+      name: PVC
+      type: string
+    - jsonPath: .spec.expire
+      name: Expire
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='SnapshotCaptured')].status
+      name: SnapshotCaptured
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='SyncedToRemote')].status
+      name: SyncedToRemote
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Verified')].status
+      name: Verified
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
     schema:
       openAPIV3Schema:
         description: MantleBackup is the Schema for the mantlebackups API

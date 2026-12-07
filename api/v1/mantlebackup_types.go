@@ -82,6 +82,12 @@ const (
 //+kubebuilder:subresource:status
 //+kubebuilder:resource:shortName=mb
 //+kubebuilder:selectablefield:JSONPath=`.spec.pvc`
+//+kubebuilder:printcolumn:name="PVC",type="string",JSONPath=".spec.pvc"
+//+kubebuilder:printcolumn:name="Expire",type="string",JSONPath=".spec.expire"
+//+kubebuilder:printcolumn:name="SnapshotCaptured",type="string",JSONPath=".status.conditions[?(@.type=='SnapshotCaptured')].status"
+//+kubebuilder:printcolumn:name="SyncedToRemote",type="string",JSONPath=".status.conditions[?(@.type=='SyncedToRemote')].status"
+//+kubebuilder:printcolumn:name="Verified",type="string",JSONPath=".status.conditions[?(@.type=='Verified')].status"
+//+kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // MantleBackup is the Schema for the mantlebackups API
 type MantleBackup struct {
