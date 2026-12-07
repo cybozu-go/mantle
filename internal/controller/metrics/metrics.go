@@ -15,6 +15,7 @@ const (
 	LabelResourceNamespace     = "resource_namespace"
 	LabelMantleBackup          = "mantlebackup"
 	LabelMantleBackupConfig    = "mantlebackupconfig"
+	LabelUID                   = "uid"
 )
 
 var (
@@ -103,6 +104,13 @@ var (
 		prometheus.BuildFQName(namespace, "", "backup_sync_completion_timestamp_seconds"),
 		"The time when the MantleBackup was synced to the secondary.",
 		[]string{LabelPersistentVolumeClaim, LabelResourceNamespace, LabelMantleBackup},
+		nil,
+	)
+
+	BackupInfoDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "", "backup_info"),
+		"Information about the MantleBackup.",
+		[]string{LabelPersistentVolumeClaim, LabelResourceNamespace, LabelMantleBackup, LabelUID},
 		nil,
 	)
 )
