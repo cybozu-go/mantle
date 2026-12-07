@@ -1762,15 +1762,9 @@ var _ = Describe("backupMetricsCollector", func() {
 
 		return b
 	}
-	// collect returns the value of each metric by the name of MantleBackup.
-	collect := func(backups ...*mantlev1.MantleBackup) map[string]map[string]float64 {
+	// gather returns the value of each metric by the name of MantleBackup.
+	gather := func(registry *prometheus.Registry) map[string]map[string]float64 {
 		GinkgoHelper()
-		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
-		for _, b := range backups {
-			createMantleBackupInClient(ctrlClient, b)
-		}
-		registry := prometheus.NewPedanticRegistry()
-		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
 		mfs, err := registry.Gather()
 		Expect(err).NotTo(HaveOccurred())
 
@@ -1789,6 +1783,17 @@ var _ = Describe("backupMetricsCollector", func() {
 		}
 
 		return got
+	}
+	collect := func(backups ...*mantlev1.MantleBackup) map[string]map[string]float64 {
+		GinkgoHelper()
+		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+		for _, b := range backups {
+			createMantleBackupInClient(ctrlClient, b)
+		}
+		registry := prometheus.NewPedanticRegistry()
+		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
+
+		return gather(registry)
 	}
 
 	It("exports the metrics of each MantleBackup independently", func() {
@@ -1818,6 +1823,41 @@ var _ = Describe("backupMetricsCollector", func() {
 		)
 
 		Expect(got).To(BeEmpty())
+	})
+
+	It("drops the metrics of a MantleBackup when it is deleted", func(ctx SpecContext) {
+		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
+		mbA := newBackup("mb-a", creationTime, testManagedCephClusterID, true, false)
+		controllerutil.AddFinalizer(mbA, MantleBackupFinalizerName)
+		createMantleBackupInClient(ctrlClient, mbA)
+		mbB := newBackup("mb-b", creationTime.Add(time.Hour), testManagedCephClusterID, true, false)
+		createMantleBackupInClient(ctrlClient, mbB)
+		registry := prometheus.NewPedanticRegistry()
+		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
+
+		Expect(gather(registry)).To(Equal(map[string]map[string]float64{
+			creationMetric: {
+				"mb-a": float64(creationTime.Unix()),
+				"mb-b": float64(creationTime.Add(time.Hour).Unix()),
+			},
+			syncCompletionMetric: {
+				"mb-a": float64(syncedTime.Unix()),
+				"mb-b": float64(syncedTime.Unix()),
+			},
+		}))
+
+		By("deleting mb-a, which stays with its finalizer")
+		Expect(ctrlClient.Delete(ctx, mbA)).To(Succeed())
+		Expect(ctrlClient.Get(ctx, client.ObjectKeyFromObject(mbA), mbA)).To(Succeed())
+		Expect(mbA.DeletionTimestamp.IsZero()).To(BeFalse())
+		Expect(gather(registry)).To(Equal(map[string]map[string]float64{
+			creationMetric:       {"mb-b": float64(creationTime.Add(time.Hour).Unix())},
+			syncCompletionMetric: {"mb-b": float64(syncedTime.Unix())},
+		}))
+
+		By("deleting mb-b, which is removed at once")
+		Expect(ctrlClient.Delete(ctx, mbB)).To(Succeed())
+		Expect(gather(registry)).To(BeEmpty())
 	})
 })
 
