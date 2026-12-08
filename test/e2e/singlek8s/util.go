@@ -446,12 +446,11 @@ func writeTestData(namespace, pvc string, data []byte) error {
 		return err
 	}
 
-	_, _, err := kubectl("wait", "--for=condition=Ready", "pod", podName, "-n", namespace, "--timeout=5m")
-	if err != nil {
-		return fmt.Errorf("kubectl wait pod failed. err: %w", err)
+	if err := waitPodReady(namespace, podName, "5m"); err != nil {
+		return err
 	}
 
-	_, _, err = execAtPod(namespace, podName, "sh", nil, "-c", fmt.Sprintf("echo -n %q > /mnt/%s", data, testDataFilename))
+	_, _, err := execAtPod(namespace, podName, "sh", nil, "-c", fmt.Sprintf("echo -n %q > /mnt/%s", data, testDataFilename))
 	if err != nil {
 		return fmt.Errorf("write file failed. err: %w", err)
 	}
@@ -464,6 +463,40 @@ func writeTestData(namespace, pvc string, data []byte) error {
 	return nil
 }
 
+// waitPodReady waits for the pod to become Ready. If it fails, the returned
+// error includes the stderr of kubectl wait and diagnostic information.
+func waitPodReady(namespace, podName, timeout string) error {
+	_, stderr, err := kubectl("wait", "--for=condition=Ready", "pod", podName, "-n", namespace, "--timeout="+timeout)
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("kubectl wait pod failed. stderr: %s, err: %w\n%s",
+		string(stderr), err, collectPodDiagnostics(namespace, podName))
+}
+
+func collectPodDiagnostics(namespace, podName string) string {
+	var sb strings.Builder
+	commands := [][]string{
+		{"describe", "pod", podName, "-n", namespace},
+		{"get", "pod", podName, "-n", namespace, "-o", "yaml"},
+		{"get", "events", "-n", namespace, "--sort-by=.lastTimestamp"},
+		{"get", "volumeattachment", "-o", "yaml"},
+		{"get", "pv", "-o", "wide"},
+		{"get", "pvc", "-A", "-o", "wide"},
+		{"get", "nodes", "-o", "wide"},
+	}
+	for _, args := range commands {
+		stdout, stderr, err := kubectl(args...)
+		fmt.Fprintf(&sb, "===== kubectl %s\n%s%s", strings.Join(args, " "), stdout, stderr)
+		if err != nil {
+			fmt.Fprintf(&sb, "(error: %v)\n", err)
+		}
+	}
+
+	return sb.String()
+}
+
 func readTestData(namespace, pvc string) ([]byte, error) {
 	podName := testutil.GetUniqueName("pod-")
 
@@ -471,9 +504,8 @@ func readTestData(namespace, pvc string) ([]byte, error) {
 		return nil, err
 	}
 
-	_, _, err := kubectl("wait", "--for=condition=Ready", "pod", podName, "-n", namespace, "--timeout=1m")
-	if err != nil {
-		return nil, fmt.Errorf("kubectl wait pod failed. err: %w", err)
+	if err := waitPodReady(namespace, podName, "1m"); err != nil {
+		return nil, err
 	}
 
 	stdout, stderr, err := execAtPod(namespace, podName, "sh", nil, "-c", "cat /mnt/"+testDataFilename)
