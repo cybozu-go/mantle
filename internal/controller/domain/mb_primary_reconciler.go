@@ -12,6 +12,7 @@ import (
 type MBPrimaryReconciler struct {
 	managedCephClusterID string
 	k8sClient            MBKubernetesClient
+	Operations           *ReconcilerOperations
 }
 
 // NewMBPrimaryReconciler creates a new MBPrimaryReconciler that reconciles MantleBackups
@@ -23,6 +24,7 @@ func NewMBPrimaryReconciler(
 	return &MBPrimaryReconciler{
 		managedCephClusterID: managedCephClusterID,
 		k8sClient:            k8sClient,
+		Operations:           NewReconcilerOperations(),
 	}
 }
 

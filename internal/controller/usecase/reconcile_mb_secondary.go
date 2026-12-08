@@ -1,4 +1,4 @@
-package usecase
+package usecase //nolint:dupl,nolintlint // Run of each role differs as the refactoring goes on.
 
 import (
 	"context"
@@ -40,9 +40,17 @@ func (r *ReconcileMBSecondary) Run(
 		return reconcile.Failed("failed to get MantleBackup: %w", err)
 	}
 
+	var result *reconcile.Result
 	if backup.DeletionTimestamp.IsZero() {
-		return r.reconciler.Provision(ctx, backup)
+		result = r.reconciler.Provision(ctx, backup)
+	} else {
+		result = r.reconciler.Finalize(ctx, backup)
 	}
 
-	return r.reconciler.Finalize(ctx, backup)
+	err = r.k8sClient.ApplyReconcilerOperations(ctx, r.reconciler.Operations.TakeAll())
+	if err != nil {
+		return reconcile.Failed("failed to apply reconciler operations: %w", err)
+	}
+
+	return result
 }
