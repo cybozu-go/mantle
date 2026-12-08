@@ -13,6 +13,14 @@ MINIKUBE_VERSION := v1.39.0
 PROTOC_VERSION := 36.2
 # https://github.com/rook/rook/releases
 ROOK_CHART_VERSION := v1.19.5
+# https://quay.io/repository/ceph/ceph
+# Ceph version of the e2e Rook cluster.
+CEPH_IMAGE_VERSION := v20.2.1
+# Ceph version that ceph/Dockerfile builds the custom export-diff from.
+CEPH_TAG := v20.2.1
+# https://github.com/cybozu-go/mantle/releases
+# The first three fields are the Ceph version, and the fourth is the release number.
+EXPORT_DIFF_VERSION := 20.2.1.1
 # https://github.com/zizmorcore/zizmor/releases
 ZIZMOR_VERSION := v1.30.1
 # SHA256 checksum of the zizmor's release tarball for verification

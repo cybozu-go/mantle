@@ -2,7 +2,7 @@ FROM ghcr.io/cybozu/ubuntu:24.04 AS build-ceph
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
-ENV CEPH_TAG=v20.2.1
+ARG CEPH_TAG
 ENV WORKSPACE=/workspace
 
 RUN apt-get update && \

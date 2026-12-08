@@ -293,6 +293,7 @@ install-rook-ceph-operator:
 install-rook-ceph-cluster1:
 	$(call retry,$(PROFILE_HELM) upgrade --install --version $(ROOK_CHART_VERSION) --repo https://charts.rook.io/release \
 		--namespace $(CEPH_CLUSTER1_NAMESPACE) -f testdata/values-cluster.yaml \
+		--set cephImage.tag=$(CEPH_IMAGE_VERSION) \
 		--wait --force-conflicts rook-ceph-cluster rook-ceph-cluster)
 	$(MAKE) wait-ceph-ready NAMESPACE=$(CEPH_CLUSTER1_NAMESPACE)
 
@@ -301,6 +302,7 @@ install-rook-ceph-cluster2:
 	$(call retry,$(PROFILE_HELM) upgrade --install --version $(ROOK_CHART_VERSION) --repo https://charts.rook.io/release \
 		--create-namespace --namespace $(CEPH_CLUSTER2_NAMESPACE) -f testdata/values-cluster.yaml \
 		--set cephClusterSpec.dataDirHostPath=/var/lib/rook2 \
+		--set cephImage.tag=$(CEPH_IMAGE_VERSION) \
 		--wait --force-conflicts rook-ceph-cluster2 rook-ceph-cluster)
 	$(MAKE) wait-ceph-ready NAMESPACE=$(CEPH_CLUSTER2_NAMESPACE)
 
