@@ -188,9 +188,7 @@ func NewMantleBackupReconciler(
 	backupTransferPartSize resource.Quantity,
 	jobPodLabels map[string]string,
 ) *MantleBackupReconciler {
-	k8sClient := infra.NewKubernetesClient(client)
-
-	return &MantleBackupReconciler{
+	r := &MantleBackupReconciler{
 		Client:                 client,
 		Scheme:                 scheme,
 		ceph:                   ceph.NewCephCmd(),
@@ -206,10 +204,18 @@ func NewMantleBackupReconciler(
 		backupTransferPartSize: backupTransferPartSize,
 		jobPodLabels:           jobPodLabels,
 		exportedDiffSizeCache:  map[types.UID]exportedDiffSizeCacheEntry{},
-		reconcileMBStandalone:  usecase.NewReconcileMBStandalone(k8sClient, managedCephClusterID),
-		reconcileMBPrimary:     usecase.NewReconcileMBPrimary(k8sClient, managedCephClusterID),
-		reconcileMBSecondary:   usecase.NewReconcileMBSecondary(k8sClient, managedCephClusterID),
 	}
+
+	// Read r.expireQueueCh at each call instead of passing the channel, because tests
+	// replace the channel after this function returns.
+	k8sClient := infra.NewKubernetesClient(client, infra.WithExpireQueue(func(evt event.GenericEvent) {
+		r.expireQueueCh <- evt
+	}))
+	r.reconcileMBStandalone = usecase.NewReconcileMBStandalone(k8sClient, managedCephClusterID)
+	r.reconcileMBPrimary = usecase.NewReconcileMBPrimary(k8sClient, managedCephClusterID)
+	r.reconcileMBSecondary = usecase.NewReconcileMBSecondary(k8sClient, managedCephClusterID)
+
+	return r
 }
 
 func (r *MantleBackupReconciler) removeRBDSnapshot(ctx context.Context, poolName, imageName, snapshotName string) *reconcile.Result {
