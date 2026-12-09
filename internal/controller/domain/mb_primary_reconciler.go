@@ -12,6 +12,7 @@ import (
 type MBPrimaryReconciler struct {
 	managedCephClusterID string
 	k8sClient            MBKubernetesClient
+	Operations           *ReconcilerOperations
 }
 
 // NewMBPrimaryReconciler creates a new MBPrimaryReconciler that reconciles MantleBackups
@@ -23,6 +24,7 @@ func NewMBPrimaryReconciler(
 	return &MBPrimaryReconciler{
 		managedCephClusterID: managedCephClusterID,
 		k8sClient:            k8sClient,
+		Operations:           NewReconcilerOperations(),
 	}
 }
 
@@ -39,6 +41,10 @@ func (r *MBPrimaryReconciler) Provision(
 
 	if isCreatedWhenMantleControllerWasSecondary(backup) {
 		return skipBackupCreatedAsSecondary(ctx)
+	}
+
+	if result := expire(ctx, backup, r.Operations); result.ShouldReturn() {
+		return result.WrapIfError("failed to expire backup")
 	}
 
 	return reconcile.ContinueWithLegacyReconcile()
