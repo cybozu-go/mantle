@@ -25,3 +25,13 @@ func TestReconcileMBSecondary_Run_ManagedBackupCheck(t *testing.T) {
 		[]func(*mantlev1.MantleBackup){withMBRemoteUID()},
 	)
 }
+
+func TestReconcileMBSecondary_Run_Expire(t *testing.T) {
+	t.Parallel()
+	testExpire(t,
+		func(k8sClient usecase.KubernetesClient) mbRunner {
+			return usecase.NewReconcileMBSecondary(k8sClient, mbManagedCephClusterID)
+		},
+		[]func(*mantlev1.MantleBackup){withMBRemoteUID()},
+	)
+}
