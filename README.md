@@ -149,6 +149,17 @@ These per-PVC timestamp metrics are not exported by the secondary. A series is a
 | `resource_namespace`    | The resource namespace. |
 | `mantlebackup`          | The MantleBackup name.  |
 
+### `mantle_backup_info`
+
+`mantle_backup_info` is a Gauge that indicates information about each MantleBackup. Its value is always 1. It is exported only by the primary, and is absent while the MantleBackup is being deleted.
+
+| Label                   | Description                  |
+| ----------------------- | ---------------------------- |
+| `persistentvolumeclaim` | The PVC name.                |
+| `resource_namespace`    | The resource namespace.      |
+| `mantlebackup`          | The MantleBackup name.       |
+| `uid`                   | The UID of the MantleBackup. |
+
 ## Development
 
 The following tools should be installed manually.
