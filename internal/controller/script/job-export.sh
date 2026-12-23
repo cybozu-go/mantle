@@ -58,12 +58,23 @@ write_endpoints
 
 # export diff
 export_dir="${EXPORT_DIR:-/mantle}"
+termination_log="${TERMINATION_LOG:-/dev/termination-log}"
 export_file="${export_dir}/export-${PART_NUM}.bin"
 if [ "${TRANSFER_COMPRESSION}" = "zstd" ]; then
   export_file="${export_file}.zst"
 fi
+# The controller reads the sizes of the exported part from the termination message.
+sizes_file="${export_dir}/export-${PART_NUM}.sizes.json"
+# The sizes are only for the metrics, so failing to write them must not fail the export.
+write_termination_log() {
+  echo "$1" > "${termination_log}" || echo "failed to write the termination log" >&2
+}
 if [ -e "${export_file}" ]; then
-    exit
+  # Older versions created export_file without sizes_file.
+  if [ -e "${sizes_file}" ]; then
+    write_termination_log "$(cat "${sizes_file}")"
+  fi
+  exit
 fi
 export_diff() {
   if [ -z "${FROM_SNAP_NAME}" ]; then
@@ -89,10 +100,21 @@ export_diff() {
 # uploading. This makes it easy to detect whether the job was interrupted during export when the export
 # job is restarted after an interruption.
 tmp_export_file="${export_dir}/tmp.bin"
-rm -f "${tmp_export_file}"
-if [ "${TRANSFER_COMPRESSION}" = "zstd" ]; then
-  export_diff | zstd -q -c > "${tmp_export_file}"
-else
-  export_diff > "${tmp_export_file}"
-fi
+tmp_sizes_file="${export_dir}/tmp.sizes.json"
+rm -f "${tmp_export_file}" "${tmp_sizes_file}"
+# The count is not written to a file so that a full filesystem does not fail the export.
+uncompressed_size="$({
+  if [ "${TRANSFER_COMPRESSION}" = "zstd" ]; then
+    export_diff | tee /dev/fd/3 | zstd -q -c > "${tmp_export_file}"
+  else
+    # By default, tee reads the rest of the export-diff output even after it fails to write to the file.
+    export_diff | tee --output-error=exit /dev/fd/3 > "${tmp_export_file}"
+  fi
+} 3>&1 | wc -c)"
+sizes="$(printf '{"uncompressedSize":%d,"size":%d}' \
+  "${uncompressed_size}" "$(stat -c %s "${tmp_export_file}")")"
+# sizes_file must be in place before export_file: the early exit above checks only export_file.
+{ echo "${sizes}" > "${tmp_sizes_file}" && mv "${tmp_sizes_file}" "${sizes_file}"; } ||
+  echo "failed to save the sizes" >&2
 mv "${tmp_export_file}" "${export_file}"
+write_termination_log "${sizes}"

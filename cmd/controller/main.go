@@ -542,6 +542,7 @@ func setupPrimary(ctx context.Context, mgr manager.Manager, wg *sync.WaitGroup) 
 	}
 
 	primarySettings := &controller.PrimarySettings{
+		APIReader:                   mgr.GetAPIReader(),
 		ServiceEndpoint:             mantleServiceEndpoint,
 		Conn:                        conn,
 		Client:                      proto.NewMantleServiceClient(conn),

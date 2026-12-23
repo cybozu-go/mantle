@@ -1661,6 +1661,10 @@ func (r *MantleBackupReconciler) startExport(
 		return -1, result.WrapIfError("failed to handle completed export jobs")
 	}
 
+	if err := r.recordExportedDiffPart(ctx, targetBackup, largestCompletedPartNum); err != nil {
+		return -1, reconcile.Failed("failed to record the sizes of the exported part: %w", err)
+	}
+
 	if ok, result := r.canNewExportJobBeCreated(ctx); result.ShouldReturn() {
 		return -1, result.WrapIfError("failed to check if a new export Job can be created")
 	} else if !ok {
@@ -1691,6 +1695,108 @@ func (r *MantleBackupReconciler) startExport(
 	}
 
 	return largestCompletedPartNum, nil
+}
+
+// exportContainerName is the name of the container of the export Job, which writes
+// the sizes of the exported part to its termination message.
+const exportContainerName = "export"
+
+// exportedDiffSizes is the termination message of the export Job. The fields are
+// pointers to find missing keys.
+type exportedDiffSizes struct {
+	UncompressedSize *int64 `json:"uncompressedSize"`
+	Size             *int64 `json:"size"`
+}
+
+// shouldRecordExportedDiffPart reports whether the part largestCompletedPartNum is the
+// next one to record. It is false if the part is already recorded, or if a previous
+// part could not be recorded.
+func shouldRecordExportedDiffPart(parts []mantlev1.ExportedDiffPart, largestCompletedPartNum int) bool {
+	return largestCompletedPartNum == len(parts)
+}
+
+// recordExportedDiffPart must run before the next export Job is created: the Pod
+// holding the sizes may be deleted after that.
+func (r *MantleBackupReconciler) recordExportedDiffPart(
+	ctx context.Context,
+	backup *mantlev1.MantleBackup,
+	largestCompletedPartNum int,
+) error {
+	if !shouldRecordExportedDiffPart(backup.Status.ExportedDiffParts, largestCompletedPartNum) {
+		return nil
+	}
+
+	jobName := MakeExportJobName(backup, largestCompletedPartNum)
+	pods, err := r.listPodsOfJob(ctx, r.Client, jobName)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(pods, func(pod corev1.Pod) bool { return pod.Status.Phase == corev1.PodSucceeded }) {
+		// The cache of the Pods may be behind that of the Jobs.
+		pods, err = r.listPodsOfJob(ctx, r.primarySettings.APIReader, jobName)
+		if err != nil {
+			return err
+		}
+	}
+	part, err := getExportedDiffPartFromPods(pods, largestCompletedPartNum)
+	if err != nil {
+		// A retry can't solve this, and the sizes are only for the metrics, so don't
+		// block the backup.
+		log.FromContext(ctx).Error(err, "failed to get the sizes of the exported part", "job", jobName)
+
+		return nil
+	}
+
+	backup.Status.ExportedDiffParts = append(backup.Status.ExportedDiffParts, part)
+	if err := r.Status().Update(ctx, backup); err != nil {
+		return fmt.Errorf("failed to update status: %w", err)
+	}
+
+	return nil
+}
+
+// getExportedDiffPartFromPods reads the sizes of the part partNum from the termination
+// message of the succeeded Pod among pods of its export Job.
+func getExportedDiffPartFromPods(pods []corev1.Pod, partNum int) (mantlev1.ExportedDiffPart, error) {
+	for _, pod := range pods {
+		if pod.Status.Phase != corev1.PodSucceeded {
+			continue
+		}
+
+		var terminated *corev1.ContainerStateTerminated
+		for _, status := range pod.Status.ContainerStatuses {
+			if status.Name == exportContainerName {
+				terminated = status.State.Terminated
+			}
+		}
+		if terminated == nil {
+			return mantlev1.ExportedDiffPart{}, fmt.Errorf(
+				"no terminated status of the export container in Pod: %s", pod.GetName())
+		}
+		if terminated.Message == "" {
+			return mantlev1.ExportedDiffPart{}, fmt.Errorf("the export container wrote no termination message: %s: "+
+				"expected if the Job was created by an older mantle-controller or runs a custom EXPORT_JOB_SCRIPT",
+				pod.GetName())
+		}
+
+		var sizes exportedDiffSizes
+		if err := json.Unmarshal([]byte(terminated.Message), &sizes); err != nil {
+			return mantlev1.ExportedDiffPart{}, fmt.Errorf(
+				"failed to parse the termination message of Pod: %s: %w", pod.GetName(), err)
+		}
+		if sizes.UncompressedSize == nil || sizes.Size == nil {
+			return mantlev1.ExportedDiffPart{}, fmt.Errorf("the termination message of Pod lacks the sizes: %s: %q",
+				pod.GetName(), terminated.Message)
+		}
+
+		return mantlev1.ExportedDiffPart{
+			PartNum:          partNum,
+			UncompressedSize: *sizes.UncompressedSize,
+			Size:             *sizes.Size,
+		}, nil
+	}
+
+	return mantlev1.ExportedDiffPart{}, errors.New("no succeeded Pod")
 }
 
 // handleCompletedJobsOfComponent checks completed {export,upload,import} Jobs and
@@ -2177,18 +2283,30 @@ func (r *MantleBackupReconciler) deleteExportDataPVC(
 	return nil
 }
 
+func (r *MantleBackupReconciler) listPodsOfJob(
+	ctx context.Context,
+	reader client.Reader,
+	jobName string,
+) ([]corev1.Pod, error) {
+	var pods corev1.PodList
+	if err := reader.List(ctx, &pods,
+		client.InNamespace(r.managedCephClusterID),
+		client.MatchingLabels{batchv1.JobNameLabel: jobName},
+	); err != nil {
+		return nil, fmt.Errorf("failed to list Pods of Job: %s: %w", jobName, err)
+	}
+
+	return pods.Items, nil
+}
+
 func (r *MantleBackupReconciler) deletePodsOfJob(ctx context.Context, jobName string) error {
 	// List the Pods first to avoid sending an unnecessary DeleteAllOf write
 	// request to kube-apiserver when there are no Pods to delete.
-	listOptions := []client.ListOption{
-		client.InNamespace(r.managedCephClusterID),
-		client.MatchingLabels{batchv1.JobNameLabel: jobName},
+	pods, err := r.listPodsOfJob(ctx, r.Client, jobName)
+	if err != nil {
+		return err
 	}
-	var pods corev1.PodList
-	if err := r.List(ctx, &pods, listOptions...); err != nil {
-		return fmt.Errorf("failed to list Pods of Job: %s: %w", jobName, err)
-	}
-	if len(pods.Items) == 0 {
+	if len(pods) == 0 {
 		return nil
 	}
 
@@ -2448,7 +2566,7 @@ func (r *MantleBackupReconciler) createOrUpdateExportJob(
 
 		job.Spec.Template.Spec.Containers = []corev1.Container{
 			{
-				Name:    "export",
+				Name:    exportContainerName,
 				Command: []string{bashPath, "-c", script},
 				Env: []corev1.EnvVar{
 					{
