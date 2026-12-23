@@ -44,6 +44,7 @@ func (c *backupMetricsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- metrics.BackupCreationTimestampSecondsDesc
 	ch <- metrics.BackupSyncCompletionTimestampSecondsDesc
 	ch <- metrics.BackupInfoDesc
+	ch <- metrics.BackupExportedDiffUncompressedSizeBytesDesc
 }
 
 func (c *backupMetricsCollector) Collect(ch chan<- prometheus.Metric) {
@@ -75,5 +76,26 @@ func (c *backupMetricsCollector) Collect(ch chan<- prometheus.Metric) {
 			ch <- prometheus.MustNewConstMetric(metrics.BackupSyncCompletionTimestampSecondsDesc,
 				prometheus.GaugeValue, float64(cond.LastTransitionTime.Unix()), labelValues...)
 		}
+
+		if size, ok := totalExportedDiffUncompressedSize(backup); ok {
+			ch <- prometheus.MustNewConstMetric(metrics.BackupExportedDiffUncompressedSizeBytesDesc,
+				prometheus.GaugeValue, float64(size), backup.GetNamespace(), backup.GetName())
+		}
 	}
+}
+
+// totalExportedDiffUncompressedSize returns false unless the sizes of all the parts are recorded.
+func totalExportedDiffUncompressedSize(backup *mantlev1.MantleBackup) (int64, bool) {
+	// calcNumberOfParts fails until the snapshot is captured.
+	numParts, err := calcNumberOfParts(backup)
+	// Comparing the length is enough because the parts are recorded in order from 0 without gaps.
+	if err != nil || len(backup.Status.ExportedDiffParts) != numParts {
+		return 0, false
+	}
+	var total int64
+	for _, p := range backup.Status.ExportedDiffParts {
+		total += p.UncompressedSize
+	}
+
+	return total, true
 }
