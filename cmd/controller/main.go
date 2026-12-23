@@ -300,6 +300,23 @@ func parseStringMap(flagName, value string) (map[string]string, error) {
 	return stringMap, nil
 }
 
+// parseBackupTransferPartSize parses the value of --backup-transfer-part-size.
+func parseBackupTransferPartSize(value string) (resource.Quantity, error) {
+	size, err := resource.ParseQuantity(value)
+	if err != nil {
+		return resource.Quantity{}, fmt.Errorf("failed to parse --backup-transfer-part-size: %w", err)
+	}
+	// Use size.Value() instead of size.AsInt64() to accept integers like 1.5Gi.
+	normalized := resource.NewQuantity(size.Value(), size.Format)
+	if normalized.Sign() <= 0 || size.Cmp(*normalized) != 0 {
+		return resource.Quantity{}, fmt.Errorf(
+			"--backup-transfer-part-size must be a positive integer number of bytes: %s", value)
+	}
+
+	// Return the normalized value to allow the caller to call AsInt64().
+	return *normalized, nil
+}
+
 func getManagedCephClusterID() (string, error) {
 	managedCephClusterID := os.Getenv("POD_NAMESPACE")
 	if managedCephClusterID == "" {
@@ -352,11 +369,11 @@ func setupReconcilers(
 		return err
 	}
 
-	parsedBackupTransferPartSize, err := resource.ParseQuantity(backupTransferPartSize)
+	parsedBackupTransferPartSize, err := parseBackupTransferPartSize(backupTransferPartSize)
 	if err != nil {
-		setupLog.Error(err, "failed to parse backup-transfer-part-size", "value", backupTransferPartSize)
+		setupLog.Error(err, "invalid backup-transfer-part-size", "value", backupTransferPartSize)
 
-		return fmt.Errorf("failed to parse backup-transfer-part-size: %w", err)
+		return err
 	}
 
 	parsedJobPodLabels, err := parseStringMap("--job-pod-labels", jobPodLabels)
