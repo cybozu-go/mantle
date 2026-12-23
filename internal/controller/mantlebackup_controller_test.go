@@ -619,6 +619,7 @@ var _ = Describe("MantleBackup controller", func() {
 				resMgr.ClusterID,
 				RolePrimary,
 				&PrimarySettings{
+					APIReader:                   mgrUtil.GetManager().GetAPIReader(),
 					Client:                      grpcClient,
 					ExportDataPVCSizeMultiplier: DefaultExportDataPVCSizeMultiplier,
 					ExportDataStorageClass:      resMgr.StorageClassName,
@@ -2730,6 +2731,22 @@ func (c *mantleBackupCacheClient) List(ctx context.Context, list client.ObjectLi
 	return c.Client.List(ctx, list, opts...)
 }
 
+// stalePodCacheClient lists pods instead of the actual Pods.
+type stalePodCacheClient struct {
+	client.Client
+	pods []corev1.Pod
+}
+
+func (c *stalePodCacheClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if podList, ok := list.(*corev1.PodList); ok {
+		podList.Items = c.pods
+
+		return nil
+	}
+
+	return c.Client.List(ctx, list, opts...)
+}
+
 var _ = Describe("export and upload", func() {
 	var mockCtrl *gomock.Controller
 	var grpcClient *proto.MockMantleServiceClient
@@ -2780,6 +2797,32 @@ var _ = Describe("export and upload", func() {
 
 	completeJob := func(ctx SpecContext, jobName string) {
 		completeJob(ctx, nsController, jobName)
+	}
+
+	getJob := func(ctx SpecContext, jobName string) batchv1.Job {
+		GinkgoHelper()
+
+		var job batchv1.Job
+		err := k8sClient.Get(ctx,
+			types.NamespacedName{Name: jobName, Namespace: nsController}, &job)
+		Expect(err).NotTo(HaveOccurred())
+
+		return job
+	}
+
+	// createPodOfJob creates a Pod that pretends to belong to the Job, because envtest
+	// doesn't run the Job controller.
+	createPodOfJob := func(ctx SpecContext, jobName, containerName string) *corev1.Pod {
+		GinkgoHelper()
+
+		pod := corev1.Pod{}
+		pod.SetGenerateName(jobName + "-")
+		pod.SetNamespace(nsController)
+		pod.SetLabels(map[string]string{batchv1.JobNameLabel: jobName})
+		pod.Spec.Containers = []corev1.Container{{Name: containerName, Image: "dummy"}}
+		Expect(k8sClient.Create(ctx, &pod)).To(Succeed())
+
+		return &pod
 	}
 
 	waitJobDeleted := func(ctx SpecContext, jobName string) {
@@ -2889,6 +2932,7 @@ var _ = Describe("export and upload", func() {
 			nsController,
 			RolePrimary,
 			&PrimarySettings{
+				APIReader:              k8sClient,
 				Client:                 grpcClient,
 				ExportDataStorageClass: resMgr.StorageClassName,
 				MaxExportJobs:          1,
@@ -2934,17 +2978,6 @@ var _ = Describe("export and upload", func() {
 	})
 
 	Context("Pod template of export and upload Jobs", func() {
-		getJob := func(ctx SpecContext, jobName string) batchv1.Job {
-			GinkgoHelper()
-
-			var job batchv1.Job
-			err := k8sClient.Get(ctx,
-				types.NamespacedName{Name: jobName, Namespace: nsController}, &job)
-			Expect(err).NotTo(HaveOccurred())
-
-			return job
-		}
-
 		It("should set the specified affinity to the export and upload Jobs", func(ctx SpecContext) {
 			exportAffinity := makeTestAffinity("export-node")
 			uploadAffinity := makeTestAffinity("upload-node")
@@ -3234,18 +3267,6 @@ var _ = Describe("export and upload", func() {
 			mbr.primarySettings.MaxExportDataPVCs = 1
 			mbr.backupTransferPartSize = *resource.NewQuantity(int64(testutil.FakeRBDSnapshotSize)-1, resource.BinarySI)
 
-			createDummyPodOfJob := func(jobName string) {
-				GinkgoHelper()
-
-				pod := corev1.Pod{}
-				pod.SetName(jobName)
-				pod.SetNamespace(nsController)
-				pod.SetLabels(map[string]string{batchv1.JobNameLabel: jobName})
-				pod.Spec.Containers = []corev1.Container{{Name: "dummy", Image: "dummy"}}
-				err := k8sClient.Create(ctx, &pod)
-				Expect(err).NotTo(HaveOccurred())
-			}
-
 			waitPodsOfJobDeleted := func(jobName string) {
 				GinkgoHelper()
 
@@ -3271,8 +3292,8 @@ var _ = Describe("export and upload", func() {
 			// Create dummy Pods that pretend to belong to the export and upload
 			// Jobs of part 0, because envtest doesn't run the Job controller and
 			// thus no Pods are created for the Jobs.
-			createDummyPodOfJob(MakeExportJobName(target, 0))
-			createDummyPodOfJob(MakeUploadJobName(target, 0))
+			createPodOfJob(ctx, MakeExportJobName(target, 0), "dummy")
+			createPodOfJob(ctx, MakeUploadJobName(target, 0), "dummy")
 
 			// Complete the export and upload Jobs of part 0.
 			completeJob(ctx, MakeExportJobName(target, 0))
@@ -3375,6 +3396,107 @@ var _ = Describe("export and upload", func() {
 			Expect(backup.Status.TransferPartSize).NotTo(BeNil())
 			Expect(backup.Status.TransferPartSize.Equal(origSize)).To(BeTrue())
 		})
+	})
+
+	Context("recording the sizes of the exported parts", func() {
+		createExportPod := func(ctx SpecContext, jobName string, phase corev1.PodPhase, message string) {
+			GinkgoHelper()
+
+			pod := createPodOfJob(ctx, jobName, exportContainerName)
+			pod.Status.Phase = phase
+			pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
+				Name:  exportContainerName,
+				Image: "dummy",
+				State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: message}},
+			}}
+			Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+		}
+
+		completeExportJob := func(ctx SpecContext, target *mantlev1.MantleBackup, partNum int, message string) {
+			GinkgoHelper()
+
+			jobName := MakeExportJobName(target, partNum)
+			createExportPod(ctx, jobName, corev1.PodSucceeded, message)
+			completeJob(ctx, jobName)
+		}
+
+		getExportedDiffParts := func(ctx SpecContext, target *mantlev1.MantleBackup) []mantlev1.ExportedDiffPart {
+			GinkgoHelper()
+
+			var backup mantlev1.MantleBackup
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(target), &backup)).To(Succeed())
+
+			return backup.Status.ExportedDiffParts
+		}
+
+		BeforeEach(func() {
+			// The 5Gi snapshot is split into 3 parts.
+			mbr.backupTransferPartSize = resource.MustParse("2Gi")
+		})
+
+		It("should record the sizes of each part", func(ctx SpecContext) {
+			// The cached Pods must be enough to reduce the load on the API server.
+			mbr.primarySettings.APIReader = nil
+			target := createAndExportMantleBackup(ctx, mbr, "target", ns, false, false, nil)
+
+			// A Pod of the Job may fail before another one succeeds.
+			createExportPod(ctx, MakeExportJobName(target, 0), corev1.PodFailed, "")
+			for partNum := range 3 {
+				completeExportJob(ctx, target, partNum,
+					fmt.Sprintf(`{"uncompressedSize":%d,"size":%d}`, 100+partNum, 10+partNum))
+				runStartExportAndUpload(ctx, target)
+				// The part must not be recorded twice.
+				runStartExportAndUpload(ctx, target)
+			}
+
+			Expect(getExportedDiffParts(ctx, target)).To(Equal([]mantlev1.ExportedDiffPart{
+				{PartNum: 0, UncompressedSize: 100, Size: 10},
+				{PartNum: 1, UncompressedSize: 101, Size: 11},
+				{PartNum: 2, UncompressedSize: 102, Size: 12},
+			}))
+		})
+
+		DescribeTable("should record the sizes even if the cache of the Pods is stale",
+			func(ctx SpecContext, cachedPods []corev1.Pod) {
+				target := createAndExportMantleBackup(ctx, mbr, "target", ns, false, false, nil)
+				completeExportJob(ctx, target, 0, `{"uncompressedSize":100,"size":10}`)
+				mbr.Client = &stalePodCacheClient{Client: mbr.Client, pods: cachedPods}
+				runStartExportAndUpload(ctx, target)
+
+				Expect(getExportedDiffParts(ctx, target)).To(Equal([]mantlev1.ExportedDiffPart{
+					{PartNum: 0, UncompressedSize: 100, Size: 10},
+				}))
+			},
+			Entry("no Pod", nil),
+			Entry("only a failed Pod", []corev1.Pod{newExportPod(corev1.PodFailed, "")}),
+			Entry("an unfinished Pod", []corev1.Pod{newExportPod(corev1.PodRunning, "")}),
+		)
+
+		DescribeTable("should continue the export without recording the later parts if the sizes cannot be read",
+			func(ctx SpecContext, createPod bool, message string) {
+				target := createAndExportMantleBackup(ctx, mbr, "target", ns, false, false, nil)
+				completeExportJob(ctx, target, 0, `{"uncompressedSize":100,"size":10}`)
+				runStartExportAndUpload(ctx, target)
+
+				jobName := MakeExportJobName(target, 1)
+				if createPod {
+					createExportPod(ctx, jobName, corev1.PodSucceeded, message)
+				}
+				completeJob(ctx, jobName)
+				runStartExportAndUpload(ctx, target)
+
+				getJob(ctx, MakeExportJobName(target, 2))
+				completeExportJob(ctx, target, 2, `{"uncompressedSize":102,"size":12}`)
+				runStartExportAndUpload(ctx, target)
+
+				Expect(getExportedDiffParts(ctx, target)).To(Equal([]mantlev1.ExportedDiffPart{
+					{PartNum: 0, UncompressedSize: 100, Size: 10},
+				}))
+			},
+			Entry("no Pod", false, ""),
+			Entry("no termination message", true, ""),
+			Entry("a termination message without the size", true, `{"uncompressedSize":101}`),
+		)
 	})
 
 	Context("priority gate and export data PVC throttling", func() {
@@ -3578,6 +3700,54 @@ var _ = Describe("export and upload", func() {
 		})
 	})
 })
+
+var _ = DescribeTable("getExportedDiffPartFromPods",
+	func(pods []corev1.Pod, wantErr string) {
+		part, err := getExportedDiffPartFromPods(pods, 1)
+		if wantErr != "" {
+			Expect(err).To(MatchError(ContainSubstring(wantErr)))
+
+			return
+		}
+		Expect(err).NotTo(HaveOccurred())
+		Expect(part).To(Equal(mantlev1.ExportedDiffPart{PartNum: 1, UncompressedSize: 100, Size: 10}))
+	},
+	Entry("no Pod", nil, "no succeeded Pod"),
+	Entry("no succeeded Pod",
+		[]corev1.Pod{newExportPod(corev1.PodFailed, `{"uncompressedSize":100,"size":10}`)},
+		"no succeeded Pod"),
+	Entry("a failed Pod and a succeeded Pod",
+		[]corev1.Pod{
+			newExportPod(corev1.PodFailed, ""),
+			newExportPod(corev1.PodSucceeded, `{"uncompressedSize":100,"size":10}`),
+		},
+		""),
+	Entry("no status of the export container",
+		[]corev1.Pod{{Status: corev1.PodStatus{Phase: corev1.PodSucceeded}}},
+		"no terminated status of the export container"),
+	Entry("no termination message",
+		[]corev1.Pod{newExportPod(corev1.PodSucceeded, "")},
+		"no termination message"),
+	Entry("a termination message that is not JSON",
+		[]corev1.Pod{newExportPod(corev1.PodSucceeded, "not JSON")},
+		"failed to parse the termination message"),
+	Entry("a termination message without the size",
+		[]corev1.Pod{newExportPod(corev1.PodSucceeded, `{"uncompressedSize":100}`)},
+		"lacks the sizes"),
+)
+
+// newExportPod returns a Pod of an export Job whose export container has terminated with message.
+func newExportPod(phase corev1.PodPhase, message string) corev1.Pod {
+	var pod corev1.Pod
+	pod.SetName("pod")
+	pod.Status.Phase = phase
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		Name:  exportContainerName,
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: message}},
+	}}
+
+	return pod
+}
 
 var _ = Describe("calculateExportDataPVCSize", func() {
 	DescribeTable("calculates capacity from a transfer part size and multiplier",
