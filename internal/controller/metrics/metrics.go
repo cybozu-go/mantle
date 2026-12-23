@@ -113,6 +113,13 @@ var (
 		[]string{LabelPersistentVolumeClaim, LabelResourceNamespace, LabelMantleBackup, LabelUID},
 		nil,
 	)
+
+	BackupExportedDiffUncompressedSizeBytesDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "", "backup_exported_diff_uncompressed_size_bytes"),
+		"The size of the exported backup diff data before compression.",
+		[]string{LabelResourceNamespace, LabelMantleBackup},
+		nil,
+	)
 )
 
 func init() {

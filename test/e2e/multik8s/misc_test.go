@@ -2,12 +2,15 @@ package multik8s
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	. "github.com/cybozu-go/mantle/test/e2e/multik8s/testutil"
 	"github.com/cybozu-go/mantle/test/util"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 )
 
 var _ = Describe("metrics tests", func() {
@@ -15,6 +18,16 @@ var _ = Describe("metrics tests", func() {
 	pvcName := util.GetUniqueName("pvc-")
 	backupName := util.GetUniqueName("mb-")
 	backupConfigName := util.GetUniqueName("mbc-")
+
+	getMetrics := func(g Gomega) string {
+		controllerPod, err := GetControllerPodName(PrimaryK8sCluster)
+		g.Expect(err).NotTo(HaveOccurred())
+		stdout, _, err := Kubectl(PrimaryK8sCluster, nil, "exec", "-n", CephCluster1Namespace, controllerPod, "--",
+			"curl", "-s", "http://localhost:8080/metrics")
+		g.Expect(err).NotTo(HaveOccurred())
+
+		return string(stdout)
+	}
 
 	It("should setup", func(ctx SpecContext) {
 		SetupNamespaces(namespace)
@@ -27,12 +40,7 @@ var _ = Describe("metrics tests", func() {
 	DescribeTable("metrics should be exposed",
 		func(ctx SpecContext, metricName string) {
 			Eventually(ctx, func(g Gomega) {
-				controllerPod, err := GetControllerPodName(PrimaryK8sCluster)
-				g.Expect(err).NotTo(HaveOccurred())
-				stdout, _, err := Kubectl(PrimaryK8sCluster, nil, "exec", "-n", CephCluster1Namespace, controllerPod, "--",
-					"curl", "-s", "http://localhost:8080/metrics")
-				g.Expect(err).NotTo(HaveOccurred())
-				g.Expect(strings.Contains(string(stdout), metricName)).To(BeTrue())
+				g.Expect(strings.Contains(getMetrics(g), metricName)).To(BeTrue())
 			}).Should(Succeed())
 		},
 		Entry(`mantle_mantlebackupconfig_info`, `mantle_mantlebackupconfig_info`),
@@ -66,6 +74,28 @@ var _ = Describe("metrics tests", func() {
 				pvcName, namespace)),
 	)
 
+	It("should expose mantle_backup_exported_diff_uncompressed_size_bytes of the MantleBackup", func(ctx SpecContext) {
+		const metricName = "mantle_backup_exported_diff_uncompressed_size_bytes"
+		series := model.Metric{
+			model.MetricNameLabel: metricName,
+			"mantlebackup":        model.LabelValue(backupName),
+			"resource_namespace":  model.LabelValue(namespace),
+		}
+		Eventually(ctx, func(g Gomega) {
+			parser := expfmt.NewTextParser(model.UTF8Validation)
+			families, err := parser.TextToMetricFamilies(strings.NewReader(getMetrics(g)))
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(families).To(HaveKey(metricName))
+			samples, err := expfmt.ExtractSamples(&expfmt.DecodeOptions{}, families[metricName])
+			g.Expect(err).NotTo(HaveOccurred())
+
+			idx := slices.IndexFunc(samples, func(s *model.Sample) bool { return s.Metric.Equal(series) })
+			g.Expect(idx).NotTo(Equal(-1), "the series is not exported")
+			// The export-diff output has a header even if the volume has no data.
+			g.Expect(samples[idx].Value).To(BeNumerically(">", 0))
+		}).Should(Succeed())
+	})
+
 	// This metric is only exported while a backup is unsynced, so the entries above cannot check it.
 	It("should expose mantle_backup_oldest_unsynced_creation_timestamp_seconds only while a backup is unsynced",
 		func(ctx SpecContext) {
@@ -74,16 +104,6 @@ var _ = Describe("metrics tests", func() {
 			metricName := fmt.Sprintf(
 				`mantle_backup_oldest_unsynced_creation_timestamp_seconds{persistentvolumeclaim=%q,resource_namespace=%q}`,
 				unsyncedPVCName, namespace)
-			getMetrics := func(g Gomega) string {
-				controllerPod, err := GetControllerPodName(PrimaryK8sCluster)
-				g.Expect(err).NotTo(HaveOccurred())
-				stdout, _, err := Kubectl(PrimaryK8sCluster, nil, "exec", "-n", CephCluster1Namespace, controllerPod, "--",
-					"curl", "-s", "http://localhost:8080/metrics")
-				g.Expect(err).NotTo(HaveOccurred())
-
-				return string(stdout)
-			}
-
 			// Pause the object storage, so that the backup stops before it is synced.
 			PauseObjectStorage(ctx)
 			defer ResumeObjectStorage(ctx)
