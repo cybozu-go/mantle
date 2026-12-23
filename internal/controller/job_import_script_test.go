@@ -150,36 +150,16 @@ func runImportScript(t *testing.T, fromSnapName string, conf fakeRBDConfig) impo
 		conf.diffJSON = noDiffJSON
 	}
 
-	// The directory name contains a space so that the tests catch unquoted
-	// uses of the paths in the script.
-	dir := filepath.Join(t.TempDir(), "dir with space")
-	binDir := filepath.Join(dir, "bin")
-	require.NoError(t, os.MkdirAll(binDir, 0o755))
-	for name, content := range map[string]string{
+	scriptEnv := newJobScriptEnv(t, map[string]string{
 		"rbd":   fakeRBDScript,
 		"s5cmd": fakeS5cmdScript,
 		"zstd":  fakeZstdScript,
-	} {
-		require.NoError(t, os.WriteFile(filepath.Join(binDir, name), []byte(content), 0o755))
-	}
-
-	monConfig := filepath.Join(dir, "mon-endpoints")
-	require.NoError(t, os.WriteFile(monConfig, []byte("a=192.168.0.1:3300,b=192.168.0.2:3300,c=192.168.0.3:3300"), 0o644))
-	cmdLog := filepath.Join(dir, "cmd.log")
-	importStdinFile := filepath.Join(dir, "import-stdin")
-	for _, path := range []string{cmdLog, importStdinFile} {
-		require.NoError(t, os.WriteFile(path, nil, 0o644))
-	}
+	})
+	importStdinFile := filepath.Join(scriptEnv.dir, "import-stdin")
+	require.NoError(t, os.WriteFile(importStdinFile, nil, 0o644))
 
 	cmd := exec.Command("/bin/bash", "-c", EmbedJobImportScript)
-	cmd.Env = append(os.Environ(),
-		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"CEPH_CONFIG="+filepath.Join(dir, "ceph.conf"),
-		"MON_CONFIG="+monConfig,
-		"KEYRING_FILE="+filepath.Join(dir, "keyring"),
-		"ROOK_CEPH_USERNAME=client.admin",
-		"ROOK_CEPH_SECRET=dummy-secret",
-		"POOL_NAME=pool",
+	cmd.Env = append(scriptEnv.env,
 		"DST_IMAGE_NAME=image",
 		"FROM_SNAP_NAME="+fromSnapName,
 		"OBJ_NAME=obj",
@@ -189,7 +169,6 @@ func runImportScript(t *testing.T, fromSnapName string, conf fakeRBDConfig) impo
 		"TRANSFER_COMPRESSION="+conf.transferCompression,
 		"IMPORT_STDIN_FILE="+importStdinFile,
 		"EXPORTED_DATA="+exportedData,
-		"CMD_LOG="+cmdLog,
 		"FAKE_IMAGE_SIZE="+conf.imageSize,
 		"FAKE_SNAP_SIZE="+conf.snapSize,
 		"FAKE_DIFF_OUTPUT="+conf.diffJSON,
@@ -204,7 +183,7 @@ func runImportScript(t *testing.T, fromSnapName string, conf fakeRBDConfig) impo
 	require.NoError(t, readErr)
 
 	return importScriptResult{
-		calls:       readLogLines(t, cmdLog),
+		calls:       readLogLines(t, scriptEnv.cmdLog),
 		importStdin: string(importStdin),
 		output:      string(out),
 		err:         err,
