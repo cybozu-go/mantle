@@ -2428,6 +2428,10 @@ func (r *MantleBackupReconciler) createOrUpdateExportJob(
 
 		job.Spec.BackoffLimit = new(int32(65535))
 
+		// create replacement Pods only when the terminating Pod is fully terminal
+		// because the Pods of an export Job share the temporary files on the export-data PVC.
+		job.Spec.PodReplacementPolicy = new(batchv1.Failed)
+
 		if !job.CreationTimestamp.IsZero() {
 			return nil
 		}
