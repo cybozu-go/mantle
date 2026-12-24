@@ -791,6 +791,7 @@ var _ = Describe("MantleBackup controller", func() {
 				g.Expect(jobExport.GetLabels()["app.kubernetes.io/name"]).To(Equal(labelAppNameValue))
 				g.Expect(jobExport.GetLabels()["app.kubernetes.io/component"]).To(Equal(labelComponentExportJob))
 				g.Expect(*jobExport.Spec.BackoffLimit).To(Equal(int32(65535)))
+				g.Expect(jobExport.Spec.PodReplacementPolicy).To(Equal(new(batchv1.Failed)))
 				g.Expect(*jobExport.Spec.Template.Spec.SecurityContext.FSGroup).To(Equal(nonRootFSGroup))
 				g.Expect(*jobExport.Spec.Template.Spec.SecurityContext.RunAsUser).To(Equal(nonRootUserID))
 				g.Expect(*jobExport.Spec.Template.Spec.SecurityContext.RunAsGroup).To(Equal(nonRootGroupID))
