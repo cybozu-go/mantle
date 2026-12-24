@@ -94,6 +94,10 @@ type MantleBackup struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
+	// NOTE: spec must be required. Otherwise, the immutable fields could be changed by
+	// removing spec and adding it again.
+
+	//+kubebuilder:validation:Required
 	Spec   MantleBackupSpec   `json:"spec,omitempty"`
 	Status MantleBackupStatus `json:"status,omitempty"`
 }

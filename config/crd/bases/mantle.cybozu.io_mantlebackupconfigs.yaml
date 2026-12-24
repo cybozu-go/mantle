@@ -92,6 +92,8 @@ spec:
           status:
             description: MantleBackupConfigStatus defines the observed state of MantleBackupConfig
             type: object
+        required:
+        - spec
         type: object
     served: true
     storage: true
