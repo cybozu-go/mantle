@@ -112,6 +112,10 @@ func (s *SecondaryServer) CreateOrUpdatePVC(
 			// The remote-uid is the UID of the PVC on the primary. Verifying it
 			// prevents creating a wrong backup when a PVC with the same name is
 			// recreated on the primary.
+			// Rewriting this annotation to the new UID is the supported way to
+			// resume backups of the recreated PVC while keeping the existing
+			// MantleBackups. Secondary MantleBackups that are not synced yet must
+			// be deleted because they may hold the lock of the RBD image.
 			errMsg := ""
 			if pvc.Annotations == nil {
 				errMsg = "annotations field is nil in pvc"
