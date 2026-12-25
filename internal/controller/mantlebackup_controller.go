@@ -157,16 +157,9 @@ type MantleBackupReconciler struct {
 	backupTransferPartSize resource.Quantity
 	jobPodLabels           map[string]string // The labels added to the Pods of the Jobs created by this reconciler.
 
-	exportedDiffSizeCache map[types.UID]exportedDiffSizeCacheEntry
-
 	reconcileMBStandalone *usecase.ReconcileMBStandalone
 	reconcileMBPrimary    *usecase.ReconcileMBPrimary
 	reconcileMBSecondary  *usecase.ReconcileMBSecondary
-}
-
-type exportedDiffSizeCacheEntry struct {
-	largestPartNum int
-	totalSize      int64
 }
 
 func InitSlowRequeueAfter() error {
@@ -205,7 +198,6 @@ func NewMantleBackupReconciler(
 		proxySettings:          proxySettings,
 		backupTransferPartSize: backupTransferPartSize,
 		jobPodLabels:           jobPodLabels,
-		exportedDiffSizeCache:  map[types.UID]exportedDiffSizeCacheEntry{},
 		reconcileMBStandalone:  usecase.NewReconcileMBStandalone(k8sClient, managedCephClusterID),
 		reconcileMBPrimary:     usecase.NewReconcileMBPrimary(k8sClient, managedCephClusterID),
 		reconcileMBSecondary:   usecase.NewReconcileMBSecondary(k8sClient, managedCephClusterID),
@@ -564,17 +556,6 @@ func (r *MantleBackupReconciler) reconcileAsPrimary(ctx context.Context, backup 
 
 	if !backup.DeletionTimestamp.IsZero() {
 		return reconcile.Succeeded()
-	}
-
-	// Restore the metric after a controller restart. startUpload also calls Set(), but
-	// the replicate path below may return early before reaching startUpload, so we also
-	// set it here, which is always reached. Failures are only logged, not returned, so
-	// that a transient object storage error while collecting this observability metric
-	// does not block verification, replication, or cleanup.
-	if largestCompletedUploadPartNum, err := r.getLargestCompletedUploadPartNum(ctx, backup); err != nil {
-		log.FromContext(ctx).Error(err, "failed to get largest completed upload part number")
-	} else if err := r.setExportedDiffSizeMetric(ctx, backup, largestCompletedUploadPartNum); err != nil {
-		log.FromContext(ctx).Error(err, "failed to set exported diff size metric")
 	}
 
 	if !backup.IsVerifiedTrue() && !backup.IsVerifiedFalse() {
@@ -1356,14 +1337,6 @@ func (r *MantleBackupReconciler) finalizeStandalone(
 		return result.WrapIfError("failed to remove RBD snapshot from backup")
 	}
 
-	_ = metrics.BackupExportedDiffSizeBytes.Delete(prometheus.Labels{
-		metrics.LabelPersistentVolumeClaim: backup.Spec.PVC,
-		metrics.LabelResourceNamespace:     backup.GetNamespace(),
-		metrics.LabelMantleBackup:          backup.GetName(),
-	})
-
-	delete(r.exportedDiffSizeCache, backup.GetUID())
-
 	controllerutil.RemoveFinalizer(backup, MantleBackupFinalizerName)
 	if err := r.Update(ctx, backup); err != nil {
 		logger.Error(err, "failed to remove finalizer", "finalizer", MantleBackupFinalizerName)
@@ -2109,10 +2082,6 @@ func (r *MantleBackupReconciler) startUpload(ctx context.Context, targetBackup *
 		return result.WrapIfError("failed to handle completed upload jobs")
 	}
 
-	if err := r.setExportedDiffSizeMetric(ctx, targetBackup, largestCompletedUploadPartNum); err != nil {
-		log.FromContext(ctx).Error(err, "failed to set exported diff size metric")
-	}
-
 	if result := r.createOrUpdateUploadJobs(
 		ctx,
 		targetBackup,
@@ -2123,74 +2092,6 @@ func (r *MantleBackupReconciler) startUpload(ctx context.Context, targetBackup *
 	}
 
 	return nil
-}
-
-// setExportedDiffSizeMetric HeadObjects the uploaded diff parts up through
-// largestCompletedUploadPartNum, sums their sizes, and overwrites (Set) the
-// backup_exported_diff_size_bytes gauge with that total. Parts already summed in a
-// previous call for this backup (tracked in exportedDiffSizeCache) are not re-fetched;
-// only the newly completed parts are HeadObject'ed and added to the cached total. If
-// exportedDiffSizeCache has no entry for this backup, all the parts are HeadObject'ed
-// once to rebuild it.
-func (r *MantleBackupReconciler) setExportedDiffSizeMetric(
-	ctx context.Context,
-	backup *mantlev1.MantleBackup,
-	largestCompletedUploadPartNum int,
-) error {
-	if largestCompletedUploadPartNum < 0 {
-		return nil
-	}
-
-	if result := r.prepareObjectStorageClient(ctx); result.ShouldReturn() {
-		_, err := result.ToCtrlResult()
-
-		return fmt.Errorf("failed to prepare object storage client: %w", err)
-	}
-
-	cached, ok := r.exportedDiffSizeCache[backup.GetUID()]
-
-	firstPartNum := 0
-	var totalSize int64
-	if ok && cached.largestPartNum <= largestCompletedUploadPartNum {
-		firstPartNum = cached.largestPartNum + 1
-		totalSize = cached.totalSize
-	}
-
-	for partNum := firstPartNum; partNum <= largestCompletedUploadPartNum; partNum++ {
-		key := MakeObjectNameOfExportedData(backup.GetName(), string(backup.GetUID()), partNum, backup.Spec.TransferCompression)
-		size, err := r.objectStorageClient.GetSize(ctx, key)
-		if err != nil {
-			return fmt.Errorf("failed to get size of exported data part %d: %w", partNum, err)
-		}
-		totalSize += size
-	}
-
-	r.exportedDiffSizeCache[backup.GetUID()] = exportedDiffSizeCacheEntry{
-		largestPartNum: largestCompletedUploadPartNum,
-		totalSize:      totalSize,
-	}
-
-	metrics.BackupExportedDiffSizeBytes.With(prometheus.Labels{
-		metrics.LabelPersistentVolumeClaim: backup.Spec.PVC,
-		metrics.LabelResourceNamespace:     backup.GetNamespace(),
-		metrics.LabelMantleBackup:          backup.GetName(),
-	}).Set(float64(totalSize))
-
-	return nil
-}
-
-func (r *MantleBackupReconciler) getLargestCompletedUploadPartNum(
-	ctx context.Context,
-	backup *mantlev1.MantleBackup,
-) (int, error) {
-	_, largestPartNum, result := r.listCompletedJobsOfComponent(ctx, backup, labelComponentUploadJob, MantleUploadJobPrefix)
-	if result.ShouldReturn() {
-		_, err := result.ToCtrlResult()
-
-		return -1, err
-	}
-
-	return largestPartNum, nil
 }
 
 func (r *MantleBackupReconciler) handleCompletedUploadJobs(ctx context.Context, backup *mantlev1.MantleBackup) (int, *reconcile.Result) {
