@@ -1741,6 +1741,7 @@ var _ = Describe("backupMetricsCollector", func() {
 		creationMetric         = "mantle_backup_creation_timestamp_seconds"
 		syncCompletionMetric   = "mantle_backup_sync_completion_timestamp_seconds"
 		infoMetric             = "mantle_backup_info"
+		sizeMetric             = "mantle_backup_exported_diff_size_bytes"
 		uncompressedSizeMetric = "mantle_backup_exported_diff_uncompressed_size_bytes"
 		namespace              = "ns"
 		pvcName                = "pvc"
@@ -1790,7 +1791,7 @@ var _ = Describe("backupMetricsCollector", func() {
 				for _, l := range m.GetLabel() {
 					labels[l.GetName()] = l.GetValue()
 				}
-				if mf.GetName() != uncompressedSizeMetric {
+				if mf.GetName() != sizeMetric && mf.GetName() != uncompressedSizeMetric {
 					Expect(labels).To(HaveKeyWithValue("persistentvolumeclaim", pvcName))
 				}
 				Expect(labels).To(HaveKeyWithValue("resource_namespace", namespace))
@@ -1864,23 +1865,27 @@ var _ = Describe("backupMetricsCollector", func() {
 		}))
 	})
 
-	It("exports the uncompressed size of the MantleBackups whose parts are all recorded", func() {
+	It("exports the sizes of the MantleBackups whose parts are all recorded", func() {
 		got := collect(
 			withParts(newBackup("mb-a", creationTime, testManagedCephClusterID, true, false), 2),
 			withParts(newBackup("mb-b", creationTime, testManagedCephClusterID, true, false), 1),
 		)
 
+		Expect(got[sizeMetric]).To(Equal(map[string]float64{"mb-a": 21}))
 		Expect(got[uncompressedSizeMetric]).To(Equal(map[string]float64{"mb-a": 201}))
 	})
 
-	It("exports the uncompressed size without the PVC label", func() {
+	DescribeTable("exports the sizes without the PVC label", func(metricName string) {
 		backup := withParts(newBackup("mb-a", creationTime, testManagedCephClusterID, true, false), 2)
 
-		Expect(gatherLabels(uncompressedSizeMetric, backup)).To(Equal(map[string]string{
+		Expect(gatherLabels(metricName, backup)).To(Equal(map[string]string{
 			"resource_namespace": namespace,
 			"mantlebackup":       "mb-a",
 		}))
-	})
+	},
+		Entry(sizeMetric, sizeMetric),
+		Entry(uncompressedSizeMetric, uncompressedSizeMetric),
+	)
 
 	It("does not export unmanaged, secondary-received, or deleting MantleBackups", func() {
 		received := newBackup("mb-c", creationTime, testManagedCephClusterID, true, false)
@@ -2990,11 +2995,6 @@ var _ = Describe("export and upload", func() {
 		)
 		mbr.ceph = testutil.NewFakeRBD()
 
-		mockObjectStorage := objectstorage.NewMockBucket(mockCtrl)
-		mockObjectStorage.EXPECT().GetSize(gomock.Any(), gomock.Any()).
-			Return(int64(0), nil).AnyTimes()
-		mbr.objectStorageClient = mockObjectStorage
-
 		var err error
 		mbCache, err = cache.New(cfg, cache.Options{Scheme: scheme.Scheme})
 		Expect(err).NotTo(HaveOccurred())
@@ -3703,40 +3703,6 @@ var _ = Describe("export and upload", func() {
 			Entry("snap size = transfer part size", int64(testutil.FakeRBDSnapshotSize), 1),
 			Entry("snap size > transfer part size", int64(testutil.FakeRBDSnapshotSize-1), 2),
 		)
-
-		It("should set backup_exported_diff_size_bytes to the total size of the uploaded parts", func(ctx SpecContext) {
-			const numOfParts = 2
-			const partSize = int64(100)
-			// A transfer part size smaller than the snapshot size splits the backup into 2 parts.
-			mbr.backupTransferPartSize = *resource.NewQuantity(int64(testutil.FakeRBDSnapshotSize-1), resource.BinarySI)
-
-			// Stub GetSize to return a fixed size for every part.
-			mockObjectStorage := objectstorage.NewMockBucket(mockCtrl)
-			mockObjectStorage.EXPECT().GetSize(gomock.Any(), gomock.Any()).
-				Return(partSize, nil).AnyTimes()
-			mbr.objectStorageClient = mockObjectStorage
-
-			target := createAndExportMantleBackup(ctx, mbr, "target", ns, false, false, nil)
-
-			// Complete all export Jobs.
-			for partNum := range numOfParts {
-				completeJob(ctx, MakeExportJobName(target, partNum))
-				runStartExportAndUpload(ctx, target)
-			}
-			// Complete all upload Jobs.
-			for partNum := range numOfParts {
-				completeJob(ctx, MakeUploadJobName(target, partNum))
-				runStartExportAndUpload(ctx, target)
-			}
-
-			value, found := gatherGaugeValue("mantle_backup_exported_diff_size_bytes", map[string]string{
-				"persistentvolumeclaim": target.Spec.PVC,
-				"resource_namespace":    target.GetNamespace(),
-				"mantlebackup":          target.GetName(),
-			})
-			Expect(found).To(BeTrue())
-			Expect(value).To(Equal(float64(numOfParts * partSize)))
-		})
 	})
 })
 
@@ -4999,30 +4965,6 @@ var _ = Describe("import", func() {
 			By("finalizing the backup after the snapshot is already gone")
 			_, err = mbr.finalizeStandalone(ctx, backup).ToCtrlResult()
 			Expect(err).NotTo(HaveOccurred())
-		})
-
-		It("should delete the backup_exported_diff_size_bytes metric", func(ctx SpecContext) {
-			backup, err := createMantleBackupUsingDummyPVC(ctx, "target", ns)
-			Expect(err).NotTo(HaveOccurred())
-
-			labels := map[string]string{
-				"persistentvolumeclaim": backup.Spec.PVC,
-				"resource_namespace":    backup.GetNamespace(),
-				"mantlebackup":          backup.GetName(),
-			}
-
-			By("setting the metric for the backup")
-			metrics.BackupExportedDiffSizeBytes.With(labels).Set(1)
-			_, found := gatherGaugeValue("mantle_backup_exported_diff_size_bytes", labels)
-			Expect(found).To(BeTrue())
-
-			By("finalizing the backup")
-			_, err = mbr.finalizeStandalone(ctx, backup).ToCtrlResult()
-			Expect(err).NotTo(HaveOccurred())
-
-			By("checking the metric series is removed")
-			_, found = gatherGaugeValue("mantle_backup_exported_diff_size_bytes", labels)
-			Expect(found).To(BeFalse())
 		})
 	})
 

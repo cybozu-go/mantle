@@ -19,15 +19,6 @@ const (
 )
 
 var (
-	BackupExportedDiffSizeBytes = prometheus.NewGaugeVec(
-		prometheus.GaugeOpts{
-			Namespace: namespace,
-			Name:      "backup_exported_diff_size_bytes",
-			Help:      "The size of the uploaded backup diff data",
-		},
-		[]string{LabelPersistentVolumeClaim, LabelResourceNamespace, LabelMantleBackup},
-	)
-
 	BackupConfigInfo = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: namespace,
@@ -114,6 +105,13 @@ var (
 		nil,
 	)
 
+	BackupExportedDiffSizeBytesDesc = prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "", "backup_exported_diff_size_bytes"),
+		"The size of the exported backup diff data.",
+		[]string{LabelResourceNamespace, LabelMantleBackup},
+		nil,
+	)
+
 	BackupExportedDiffUncompressedSizeBytesDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "", "backup_exported_diff_uncompressed_size_bytes"),
 		"The size of the exported backup diff data before compression.",
@@ -123,7 +121,6 @@ var (
 )
 
 func init() {
-	runtimemetrics.Registry.MustRegister(BackupExportedDiffSizeBytes)
 	runtimemetrics.Registry.MustRegister(BackupConfigInfo)
 	runtimemetrics.Registry.MustRegister(BackupConfigSuspend)
 	runtimemetrics.Registry.MustRegister(BackupSyncDurationSeconds)
