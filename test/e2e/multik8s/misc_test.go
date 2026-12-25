@@ -53,7 +53,6 @@ var _ = Describe("metrics tests", func() {
 		Entry(`mantle_backup_snapshot_duration_seconds_count of the PVC`,
 			fmt.Sprintf(`mantle_backup_snapshot_duration_seconds_count{persistentvolumeclaim=%q,resource_namespace=%q}`,
 				pvcName, namespace)),
-		Entry(`mantle_backup_exported_diff_size_bytes`, `mantle_backup_exported_diff_size_bytes`),
 		Entry(`mantle_backup_last_creation_timestamp_seconds of the PVC`,
 			fmt.Sprintf(`mantle_backup_last_creation_timestamp_seconds{persistentvolumeclaim=%q,resource_namespace=%q}`,
 				pvcName, namespace)),
@@ -74,27 +73,30 @@ var _ = Describe("metrics tests", func() {
 				pvcName, namespace)),
 	)
 
-	It("should expose mantle_backup_exported_diff_uncompressed_size_bytes of the MantleBackup", func(ctx SpecContext) {
-		const metricName = "mantle_backup_exported_diff_uncompressed_size_bytes"
-		series := model.Metric{
-			model.MetricNameLabel: metricName,
-			"mantlebackup":        model.LabelValue(backupName),
-			"resource_namespace":  model.LabelValue(namespace),
-		}
-		Eventually(ctx, func(g Gomega) {
-			parser := expfmt.NewTextParser(model.UTF8Validation)
-			families, err := parser.TextToMetricFamilies(strings.NewReader(getMetrics(g)))
-			g.Expect(err).NotTo(HaveOccurred())
-			g.Expect(families).To(HaveKey(metricName))
-			samples, err := expfmt.ExtractSamples(&expfmt.DecodeOptions{}, families[metricName])
-			g.Expect(err).NotTo(HaveOccurred())
+	DescribeTable("the sizes of the exported diff of the MantleBackup should be exposed",
+		func(ctx SpecContext, metricName string) {
+			series := model.Metric{
+				model.MetricNameLabel: model.LabelValue(metricName),
+				"mantlebackup":        model.LabelValue(backupName),
+				"resource_namespace":  model.LabelValue(namespace),
+			}
+			Eventually(ctx, func(g Gomega) {
+				parser := expfmt.NewTextParser(model.UTF8Validation)
+				families, err := parser.TextToMetricFamilies(strings.NewReader(getMetrics(g)))
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(families).To(HaveKey(metricName))
+				samples, err := expfmt.ExtractSamples(&expfmt.DecodeOptions{}, families[metricName])
+				g.Expect(err).NotTo(HaveOccurred())
 
-			idx := slices.IndexFunc(samples, func(s *model.Sample) bool { return s.Metric.Equal(series) })
-			g.Expect(idx).NotTo(Equal(-1), "the series is not exported")
-			// The export-diff output has a header even if the volume has no data.
-			g.Expect(samples[idx].Value).To(BeNumerically(">", 0))
-		}).Should(Succeed())
-	})
+				idx := slices.IndexFunc(samples, func(s *model.Sample) bool { return s.Metric.Equal(series) })
+				g.Expect(idx).NotTo(Equal(-1), "the series is not exported")
+				// The export-diff output has a header even if the volume has no data.
+				g.Expect(samples[idx].Value).To(BeNumerically(">", 0))
+			}).Should(Succeed())
+		},
+		Entry(`mantle_backup_exported_diff_size_bytes`, `mantle_backup_exported_diff_size_bytes`),
+		Entry(`mantle_backup_exported_diff_uncompressed_size_bytes`, `mantle_backup_exported_diff_uncompressed_size_bytes`),
+	)
 
 	// This metric is only exported while a backup is unsynced, so the entries above cannot check it.
 	It("should expose mantle_backup_oldest_unsynced_creation_timestamp_seconds only while a backup is unsynced",

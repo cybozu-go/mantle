@@ -44,6 +44,7 @@ func (c *backupMetricsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- metrics.BackupCreationTimestampSecondsDesc
 	ch <- metrics.BackupSyncCompletionTimestampSecondsDesc
 	ch <- metrics.BackupInfoDesc
+	ch <- metrics.BackupExportedDiffSizeBytesDesc
 	ch <- metrics.BackupExportedDiffUncompressedSizeBytesDesc
 }
 
@@ -77,25 +78,33 @@ func (c *backupMetricsCollector) Collect(ch chan<- prometheus.Metric) {
 				prometheus.GaugeValue, float64(cond.LastTransitionTime.Unix()), labelValues...)
 		}
 
-		if size, ok := totalExportedDiffUncompressedSize(backup); ok {
+		if totals, ok := totalExportedDiffSizes(backup); ok {
+			ch <- prometheus.MustNewConstMetric(metrics.BackupExportedDiffSizeBytesDesc,
+				prometheus.GaugeValue, float64(totals.size), backup.GetNamespace(), backup.GetName())
 			ch <- prometheus.MustNewConstMetric(metrics.BackupExportedDiffUncompressedSizeBytesDesc,
-				prometheus.GaugeValue, float64(size), backup.GetNamespace(), backup.GetName())
+				prometheus.GaugeValue, float64(totals.uncompressedSize), backup.GetNamespace(), backup.GetName())
 		}
 	}
 }
 
-// totalExportedDiffUncompressedSize returns false unless the sizes of all the parts are recorded.
-func totalExportedDiffUncompressedSize(backup *mantlev1.MantleBackup) (int64, bool) {
+type exportedDiffSizeTotals struct {
+	uncompressedSize int64
+	size             int64
+}
+
+// totalExportedDiffSizes returns false unless the sizes of all the parts are recorded.
+func totalExportedDiffSizes(backup *mantlev1.MantleBackup) (exportedDiffSizeTotals, bool) {
 	// calcNumberOfParts fails until the snapshot is captured.
 	numParts, err := calcNumberOfParts(backup)
 	// Comparing the length is enough because the parts are recorded in order from 0 without gaps.
 	if err != nil || len(backup.Status.ExportedDiffParts) != numParts {
-		return 0, false
+		return exportedDiffSizeTotals{}, false
 	}
-	var total int64
+	var totals exportedDiffSizeTotals
 	for _, p := range backup.Status.ExportedDiffParts {
-		total += p.UncompressedSize
+		totals.uncompressedSize += p.UncompressedSize
+		totals.size += p.Size
 	}
 
-	return total, true
+	return totals, true
 }
