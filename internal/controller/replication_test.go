@@ -172,7 +172,7 @@ func (test *replicationUnitTest) testCreateUpdatePVC() {
 		}),
 	)
 
-	It("should reject a remote-uid annotation different from the existing one", func(ctx SpecContext) {
+	It("should reject a different remote-uid annotation until the existing one is rewritten to it", func(ctx SpecContext) {
 		pvc := test.newRequestPVC()
 		pvcRaw, err := json.Marshal(pvc)
 		Expect(err).NotTo(HaveOccurred())
@@ -185,6 +185,16 @@ func (test *replicationUnitTest) testCreateUpdatePVC() {
 		Expect(err).NotTo(HaveOccurred())
 		_, err = test.client.CreateOrUpdatePVC(ctx, &proto.CreateOrUpdatePVCRequest{Pvc: pvcRaw})
 		Expect(err).To(HaveOccurred())
+
+		// Rewrite the existing remote-uid, and send the same request again.
+		var existing corev1.PersistentVolumeClaim
+		err = k8sClient.Get(ctx, types.NamespacedName{Namespace: pvc.Namespace, Name: pvc.Name}, &existing)
+		Expect(err).NotTo(HaveOccurred())
+		existing.Annotations[domain.AnnotRemoteUID] = pvc.Annotations[domain.AnnotRemoteUID]
+		err = k8sClient.Update(ctx, &existing)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = test.client.CreateOrUpdatePVC(ctx, &proto.CreateOrUpdatePVCRequest{Pvc: pvcRaw})
+		Expect(err).NotTo(HaveOccurred())
 	})
 }
 

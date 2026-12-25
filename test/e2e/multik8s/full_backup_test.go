@@ -275,6 +275,54 @@ var _ = Describe("full backup", Label("full-backup"), func() {
 		EnsureCorrectRestoration(SecondaryK8sCluster, ctx, namespace, backupName0, restoreName0, writtenDataHash0)
 	})
 
+	It("should back up a recreated PVC correctly if remote-uid of the secondary PVC is rewritten", func(ctx SpecContext) {
+		namespace := util.GetUniqueName("ns-")
+		pvcName := util.GetUniqueName("pvc-")
+		backupName0 := util.GetUniqueName("mb-")
+		backupName1 := util.GetUniqueName("mb-")
+		restoreName0 := util.GetUniqueName("mr-")
+		restoreName1 := util.GetUniqueName("mr-")
+
+		SetupNamespaces(namespace)
+		CreatePVC(ctx, PrimaryK8sCluster, namespace, pvcName, SCName1)
+		writtenDataHash0 := WriteRandomDataToPV(ctx, PrimaryK8sCluster, namespace, pvcName)
+
+		// Create M0.
+		CreateMantleBackupAndWaitSynced(ctx, namespace, pvcName, backupName0)
+
+		// Remove M0 and recreate the PVC. The write Job must be removed as well
+		// because its completed Pod blocks the deletion of the PVC.
+		DeleteMantleBackup(PrimaryK8sCluster, namespace, backupName0)
+		_, stderr, err := Kubectl(PrimaryK8sCluster, nil, "delete", "job", "-n", namespace, "--all", "--timeout=3m")
+		Expect(err).NotTo(HaveOccurred(), "stderr: %s", string(stderr))
+		_, stderr, err = Kubectl(PrimaryK8sCluster, nil, "delete", "pvc", "-n", namespace, pvcName, "--timeout=3m")
+		Expect(err).NotTo(HaveOccurred(), "stderr: %s", string(stderr))
+		CreatePVC(ctx, PrimaryK8sCluster, namespace, pvcName, SCName1)
+		writtenDataHash1 := WriteRandomDataToPV(ctx, PrimaryK8sCluster, namespace, pvcName)
+
+		// Rewrite remote-uid of the secondary PVC to the UID of the recreated PVC.
+		primaryPVC, err := GetPVC(PrimaryK8sCluster, namespace, pvcName)
+		Expect(err).NotTo(HaveOccurred())
+		_, _, err = Kubectl(SecondaryK8sCluster, nil, "annotate", "pvc", "-n", namespace, pvcName, "--overwrite",
+			annotRemoteUID+"="+string(primaryPVC.GetUID()))
+		Expect(err).NotTo(HaveOccurred())
+
+		// Create M1.
+		CreateMantleBackupAndWaitSynced(ctx, namespace, pvcName, backupName1)
+
+		// Make sure verification step has completed in both clusters.
+		WaitMantleBackupVerified(SecondaryK8sCluster, namespace, backupName0)
+		WaitMantleBackupVerified(PrimaryK8sCluster, namespace, backupName1)
+		WaitMantleBackupVerified(SecondaryK8sCluster, namespace, backupName1)
+
+		// Make sure M1 and M1' have the same contents.
+		EnsureCorrectRestoration(PrimaryK8sCluster, ctx, namespace, backupName1, restoreName1, writtenDataHash1)
+		EnsureCorrectRestoration(SecondaryK8sCluster, ctx, namespace, backupName1, restoreName1, writtenDataHash1)
+
+		// Make sure M0' can still be used for restoration.
+		EnsureCorrectRestoration(SecondaryK8sCluster, ctx, namespace, backupName0, restoreName0, writtenDataHash0)
+	})
+
 	It("should handle correctly the case where verify Job fails", func(ctx SpecContext) {
 		namespace := util.GetUniqueName("ns-")
 		pvcName := util.GetUniqueName("pvc-")
