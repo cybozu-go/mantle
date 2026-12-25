@@ -1739,11 +1739,12 @@ var _ = Describe("updateBackupTimestampMetrics", func() {
 
 var _ = Describe("backupMetricsCollector", func() {
 	const (
-		creationMetric       = "mantle_backup_creation_timestamp_seconds"
-		syncCompletionMetric = "mantle_backup_sync_completion_timestamp_seconds"
-		infoMetric           = "mantle_backup_info"
-		namespace            = "ns"
-		pvcName              = "pvc"
+		creationMetric         = "mantle_backup_creation_timestamp_seconds"
+		syncCompletionMetric   = "mantle_backup_sync_completion_timestamp_seconds"
+		infoMetric             = "mantle_backup_info"
+		uncompressedSizeMetric = "mantle_backup_exported_diff_uncompressed_size_bytes"
+		namespace              = "ns"
+		pvcName                = "pvc"
 	)
 	creationTime := time.Unix(1700000000, 0)
 	syncedTime := creationTime.Add(3 * time.Hour)
@@ -1765,6 +1766,17 @@ var _ = Describe("backupMetricsCollector", func() {
 
 		return b
 	}
+	// withParts records the sizes of numRecordedParts parts of the 2 parts of backup.
+	withParts := func(backup *mantlev1.MantleBackup, numRecordedParts int) *mantlev1.MantleBackup {
+		backup.Status.SnapSize = new(int64(5))
+		backup.Status.TransferPartSize = resource.NewQuantity(3, resource.BinarySI)
+		for i := range numRecordedParts {
+			backup.Status.ExportedDiffParts = append(backup.Status.ExportedDiffParts,
+				mantlev1.ExportedDiffPart{PartNum: i, UncompressedSize: int64(100 + i), Size: int64(10 + i)})
+		}
+
+		return backup
+	}
 	// gather returns the value of each metric by the name of MantleBackup.
 	gather := func(registry *prometheus.Registry) map[string]map[string]float64 {
 		GinkgoHelper()
@@ -1779,7 +1791,9 @@ var _ = Describe("backupMetricsCollector", func() {
 				for _, l := range m.GetLabel() {
 					labels[l.GetName()] = l.GetValue()
 				}
-				Expect(labels).To(HaveKeyWithValue("persistentvolumeclaim", pvcName))
+				if mf.GetName() != uncompressedSizeMetric {
+					Expect(labels).To(HaveKeyWithValue("persistentvolumeclaim", pvcName))
+				}
 				Expect(labels).To(HaveKeyWithValue("resource_namespace", namespace))
 				got[mf.GetName()][labels["mantlebackup"]] = m.GetGauge().GetValue()
 			}
@@ -1787,7 +1801,7 @@ var _ = Describe("backupMetricsCollector", func() {
 
 		return got
 	}
-	collect := func(backups ...*mantlev1.MantleBackup) map[string]map[string]float64 {
+	newRegistry := func(backups ...*mantlev1.MantleBackup) *prometheus.Registry {
 		GinkgoHelper()
 		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
 		for _, b := range backups {
@@ -1796,7 +1810,28 @@ var _ = Describe("backupMetricsCollector", func() {
 		registry := prometheus.NewPedanticRegistry()
 		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
 
-		return gather(registry)
+		return registry
+	}
+	collect := func(backups ...*mantlev1.MantleBackup) map[string]map[string]float64 {
+		GinkgoHelper()
+
+		return gather(newRegistry(backups...))
+	}
+	// gatherLabels returns the labels of the metric metricName of backup.
+	gatherLabels := func(metricName string, backup *mantlev1.MantleBackup) map[string]string {
+		GinkgoHelper()
+		mfs, err := newRegistry(backup).Gather()
+		Expect(err).NotTo(HaveOccurred())
+
+		idx := slices.IndexFunc(mfs, func(mf *dto.MetricFamily) bool { return mf.GetName() == metricName })
+		Expect(idx).NotTo(Equal(-1))
+		Expect(mfs[idx].GetMetric()).To(HaveLen(1))
+		labels := map[string]string{}
+		for _, l := range mfs[idx].GetMetric()[0].GetLabel() {
+			labels[l.GetName()] = l.GetValue()
+		}
+
+		return labels
 	}
 
 	It("exports the metrics of each MantleBackup independently", func() {
@@ -1819,28 +1854,32 @@ var _ = Describe("backupMetricsCollector", func() {
 	})
 
 	It("exports the UID of the MantleBackup as a label of mantle_backup_info", func() {
-		ctrlClient := fake.NewClientBuilder().WithScheme(scheme.Scheme).Build()
 		backup := newBackup("mb-a", creationTime, testManagedCephClusterID, false, false)
 		backup.UID = "mb-a-uid"
-		createMantleBackupInClient(ctrlClient, backup)
-		registry := prometheus.NewPedanticRegistry()
-		Expect(registry.Register(newBackupMetricsCollector(ctrlClient, testManagedCephClusterID))).To(Succeed())
 
-		mfs, err := registry.Gather()
-		Expect(err).NotTo(HaveOccurred())
-
-		idx := slices.IndexFunc(mfs, func(mf *dto.MetricFamily) bool { return mf.GetName() == infoMetric })
-		Expect(idx).NotTo(Equal(-1))
-		Expect(mfs[idx].GetMetric()).To(HaveLen(1))
-		labels := map[string]string{}
-		for _, l := range mfs[idx].GetMetric()[0].GetLabel() {
-			labels[l.GetName()] = l.GetValue()
-		}
-		Expect(labels).To(Equal(map[string]string{
+		Expect(gatherLabels(infoMetric, backup)).To(Equal(map[string]string{
 			"persistentvolumeclaim": pvcName,
 			"resource_namespace":    namespace,
 			"mantlebackup":          "mb-a",
 			"uid":                   "mb-a-uid",
+		}))
+	})
+
+	It("exports the uncompressed size of the MantleBackups whose parts are all recorded", func() {
+		got := collect(
+			withParts(newBackup("mb-a", creationTime, testManagedCephClusterID, true, false), 2),
+			withParts(newBackup("mb-b", creationTime, testManagedCephClusterID, true, false), 1),
+		)
+
+		Expect(got[uncompressedSizeMetric]).To(Equal(map[string]float64{"mb-a": 201}))
+	})
+
+	It("exports the uncompressed size without the PVC label", func() {
+		backup := withParts(newBackup("mb-a", creationTime, testManagedCephClusterID, true, false), 2)
+
+		Expect(gatherLabels(uncompressedSizeMetric, backup)).To(Equal(map[string]string{
+			"resource_namespace": namespace,
+			"mantlebackup":       "mb-a",
 		}))
 	})
 
@@ -1849,10 +1888,10 @@ var _ = Describe("backupMetricsCollector", func() {
 		received.Annotations = map[string]string{domain.AnnotRemoteUID: "remote-uid"}
 
 		got := collect(
-			newBackup("mb-a", creationTime, "", true, false),
-			newBackup("mb-b", creationTime, "other-cluster", true, false),
-			received,
-			newBackup("mb-d", creationTime, testManagedCephClusterID, true, true),
+			withParts(newBackup("mb-a", creationTime, "", true, false), 2),
+			withParts(newBackup("mb-b", creationTime, "other-cluster", true, false), 2),
+			withParts(received, 2),
+			withParts(newBackup("mb-d", creationTime, testManagedCephClusterID, true, true), 2),
 		)
 
 		Expect(got).To(BeEmpty())
