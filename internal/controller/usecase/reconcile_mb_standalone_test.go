@@ -15,3 +15,13 @@ func TestReconcileMBStandalone_Run_ManagedBackupCheck(t *testing.T) {
 		nil,
 	)
 }
+
+func TestReconcileMBStandalone_Run_Expire(t *testing.T) {
+	t.Parallel()
+	testExpire(t,
+		func(k8sClient usecase.KubernetesClient) mbRunner {
+			return usecase.NewReconcileMBStandalone(k8sClient, mbManagedCephClusterID)
+		},
+		nil,
+	)
+}
