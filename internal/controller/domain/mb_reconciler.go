@@ -30,3 +30,18 @@ func skipBackupCreatedAsSecondary(ctx context.Context) *reconcile.Result {
 
 	return reconcile.Succeeded()
 }
+
+// DeleteMantleBackupOperation represents an operation to delete a MantleBackup.
+type DeleteMantleBackupOperation struct {
+	Backup *mantlev1.MantleBackup
+}
+
+func (*DeleteMantleBackupOperation) isOperation() {}
+
+// ScheduleExpireOperation represents an operation to reconcile a MantleBackup again
+// when it expires.
+type ScheduleExpireOperation struct {
+	Backup *mantlev1.MantleBackup
+}
+
+func (*ScheduleExpireOperation) isOperation() {}
