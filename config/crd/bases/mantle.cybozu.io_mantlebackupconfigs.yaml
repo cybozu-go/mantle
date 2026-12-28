@@ -56,10 +56,12 @@ spec:
           metadata:
             type: object
           spec:
-            description: MantleBackupConfigSpec defines the desired state of MantleBackupConfig
+            description: spec defines the desired state of MantleBackupConfig.
             properties:
               expire:
+                description: expire specifies the expiration duration of the backups
                 format: duration
+                minLength: 1
                 type: string
                 x-kubernetes-validations:
                 - message: expire must be >= 1d
@@ -67,21 +69,27 @@ spec:
                 - message: expire must be <= 15d
                   rule: self <= duration('360h')
               pvc:
+                description: pvc specifies backup target PVC
+                minLength: 1
                 type: string
                 x-kubernetes-validations:
                 - message: spec.pvc is immutable
                   rule: self == oldSelf
               schedule:
+                description: schedule specifies when to take backups, in the cron
+                  format "<minute> <hour> * * *"
+                minLength: 1
                 pattern: ^\s*([0-5]?[0-9])\s+(0?[0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*\s*$
                 type: string
               suspend:
                 default: false
+                description: suspend specifies whether to stop taking new backups
                 type: boolean
               transferCompression:
-                description: '''transferCompression'' is an experimental field that
-                  specifies the compression format used for data transferred from
-                  the primary to the secondary. This field may be removed or changed
-                  in a future release.'
+                description: transferCompression is an experimental field that specifies
+                  the compression format used for data transferred from the primary
+                  to the secondary. This field may be removed or changed in a future
+                  release.
                 pattern: ^(|zstd)$
                 type: string
             required:
@@ -90,7 +98,7 @@ spec:
             - schedule
             type: object
           status:
-            description: MantleBackupConfigStatus defines the observed state of MantleBackupConfig
+            description: status defines the observed state of MantleBackupConfig.
             type: object
         type: object
     served: true

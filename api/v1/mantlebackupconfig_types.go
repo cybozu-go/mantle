@@ -12,25 +12,37 @@ type MantleBackupConfigSpec struct {
 	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
+	// pvc specifies backup target PVC
 	//+kubebuilder:validation:XValidation:message="spec.pvc is immutable",rule="self == oldSelf"
-	PVC string `json:"pvc"`
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	PVC string `json:"pvc,omitempty"`
 
+	// schedule specifies when to take backups, in the cron format "<minute> <hour> * * *"
 	//+kubebuilder:validation:Pattern:=^\s*([0-5]?[0-9])\s+(0?[0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*\s*$
-	Schedule string `json:"schedule"`
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Schedule string `json:"schedule,omitempty"`
 
 	// NOTE: we CANNOT use metav1.Duration for Expire due to an unresolved k8s bug.
 	// See https://github.com/kubernetes/apiextensions-apiserver/issues/56 for the details.
 
+	// expire specifies the expiration duration of the backups
 	//+kubebuilder:validation:Format:="duration"
 	//+kubebuilder:validation:XValidation:message="expire must be >= 1d",rule="self >= duration('24h')"
 	//+kubebuilder:validation:XValidation:message="expire must be <= 15d",rule="self <= duration('360h')"
-	Expire string `json:"expire"`
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Expire string `json:"expire,omitempty"`
 
-	// 'transferCompression' is an experimental field that specifies the compression format used for data transferred from the primary to the secondary. This field may be removed or changed in a future release.
+	// transferCompression is an experimental field that specifies the compression format used for data transferred from the primary to the secondary. This field may be removed or changed in a future release.
 	//+kubebuilder:validation:Pattern=^(|zstd)$
+	// +optional
 	TransferCompression string `json:"transferCompression,omitempty"`
 
+	// suspend specifies whether to stop taking new backups
 	//+kubebuilder:default:=false
+	// +optional
 	Suspend bool `json:"suspend,omitempty"`
 }
 
@@ -51,10 +63,18 @@ type MantleBackupConfigStatus struct {
 
 // MantleBackupConfig is the Schema for the mantlebackupconfigs API
 type MantleBackupConfig struct {
-	metav1.TypeMeta   `json:",inline"`
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata.
+	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   MantleBackupConfigSpec   `json:"spec,omitempty"`
+	// spec defines the desired state of MantleBackupConfig.
+	// +optional
+	Spec MantleBackupConfigSpec `json:"spec,omitempty"`
+
+	// status defines the observed state of MantleBackupConfig.
+	// +optional
 	Status MantleBackupConfigStatus `json:"status,omitempty"`
 }
 

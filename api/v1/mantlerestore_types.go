@@ -13,8 +13,9 @@ type MantleRestoreSpec struct {
 	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
-	// 'backup' specifies restore target backup resource name
-	// +kubebuilder:validation:Required
+	// backup specifies restore target backup resource name
+	// +kubebuilder:validation:MinLength=1
+	// +required
 	Backup string `json:"backup,omitempty"`
 }
 
@@ -23,10 +24,15 @@ type MantleRestoreStatus struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
-	// 'conditions' specifies current restore conditions
+	// conditions specifies current restore conditions
+	// +listType=map
+	// +listMapKey=type
+	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
-	// 'clusterID' specifies the Ceph cluster ID the source PV/PVC belongs to
+	// clusterID specifies the Ceph cluster ID the source PV/PVC belongs to
+	// +kubebuilder:validation:MinLength=1
+	// +optional
 	ClusterID string `json:"clusterID,omitempty"`
 }
 
@@ -46,10 +52,18 @@ const (
 
 // MantleRestore is the Schema for the mantlerestores API
 type MantleRestore struct {
-	metav1.TypeMeta   `json:",inline"`
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata.
+	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   MantleRestoreSpec   `json:"spec,omitempty"`
+	// spec defines the desired state of MantleRestore.
+	// +optional
+	Spec MantleRestoreSpec `json:"spec,omitempty"`
+
+	// status defines the observed state of MantleRestore.
+	// +optional
 	Status MantleRestoreStatus `json:"status,omitempty"`
 }
 

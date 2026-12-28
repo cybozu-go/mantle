@@ -49,24 +49,25 @@ spec:
           metadata:
             type: object
           spec:
-            description: MantleRestoreSpec defines the desired state of MantleRestore
+            description: spec defines the desired state of MantleRestore.
             properties:
               backup:
-                description: '''backup'' specifies restore target backup resource
-                  name'
+                description: backup specifies restore target backup resource name
+                minLength: 1
                 type: string
             required:
             - backup
             type: object
           status:
-            description: MantleRestoreStatus defines the observed state of MantleRestore
+            description: status defines the observed state of MantleRestore.
             properties:
               clusterID:
-                description: '''clusterID'' specifies the Ceph cluster ID the source
-                  PV/PVC belongs to'
+                description: clusterID specifies the Ceph cluster ID the source PV/PVC
+                  belongs to
+                minLength: 1
                 type: string
               conditions:
-                description: '''conditions'' specifies current restore conditions'
+                description: conditions specifies current restore conditions
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -122,6 +123,9 @@ spec:
                   - type
                   type: object
                 type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
             type: object
         type: object
     served: true
