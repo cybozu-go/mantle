@@ -155,6 +155,36 @@ spec:
                 description: '''createdAt'' specifies the creation date and time'
                 format: date-time
                 type: string
+              exportedDiffParts:
+                description: |-
+                  'exportedDiffParts' indicates the sizes of the exported parts.
+                  The parts are recorded in order from 0 without gaps. The recording stops at the
+                  first part whose sizes cannot be read, so the list may not cover all the parts.
+                items:
+                  description: ExportedDiffPart holds the sizes of an exported part.
+                  properties:
+                    partNum:
+                      description: '''partNum'' indicates the number of the part.'
+                      type: integer
+                    size:
+                      description: '''size'' indicates the size of the exported part:
+                        compressed if spec.transferCompression is set.'
+                      format: int64
+                      type: integer
+                    uncompressedSize:
+                      description: '''uncompressedSize'' indicates the size of the
+                        part before compression.'
+                      format: int64
+                      type: integer
+                  required:
+                  - partNum
+                  - size
+                  - uncompressedSize
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - partNum
+                x-kubernetes-list-type: map
               pvManifest:
                 description: '''pvManifest'' saving backup target PV manifest'
                 type: string

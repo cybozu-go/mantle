@@ -62,6 +62,23 @@ type MantleBackupStatus struct {
 	// mantle-controller command-line argument. This ensures that the part size
 	// does not change while these jobs for a given MantleBackup are running.
 	TransferPartSize *resource.Quantity `json:"transferPartSize,omitempty"`
+
+	// 'exportedDiffParts' indicates the sizes of the exported parts.
+	// The parts are recorded in order from 0 without gaps. The recording stops at the
+	// first part whose sizes cannot be read, so the list may not cover all the parts.
+	//+listType=map
+	//+listMapKey=partNum
+	ExportedDiffParts []ExportedDiffPart `json:"exportedDiffParts,omitempty"`
+}
+
+// ExportedDiffPart holds the sizes of an exported part.
+type ExportedDiffPart struct {
+	// 'partNum' indicates the number of the part.
+	PartNum int `json:"partNum"`
+	// 'uncompressedSize' indicates the size of the part before compression.
+	UncompressedSize int64 `json:"uncompressedSize"`
+	// 'size' indicates the size of the exported part: compressed if spec.transferCompression is set.
+	Size int64 `json:"size"`
 }
 
 const (

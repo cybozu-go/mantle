@@ -28,6 +28,8 @@ const (
 )
 
 type PrimarySettings struct {
+	// APIReader reads objects from the API server without the cache.
+	APIReader                   client.Reader
 	ServiceEndpoint             string
 	Conn                        *grpc.ClientConn
 	Client                      proto.MantleServiceClient
