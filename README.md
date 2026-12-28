@@ -160,6 +160,15 @@ These per-PVC timestamp metrics are not exported by the secondary. A series is a
 | `mantlebackup`          | The MantleBackup name.       |
 | `uid`                   | The UID of the MantleBackup. |
 
+### `mantle_backup_exported_diff_uncompressed_size_bytes`
+
+`mantle_backup_exported_diff_uncompressed_size_bytes` is a Gauge that indicates the size of the diff data exported for each MantleBackup before compression. It is exported only by the primary, after all the parts of the MantleBackup are exported. It is absent while the MantleBackup is being deleted, and also if the size of any part could not be recorded. To get the PVC name, join it with `mantle_backup_info`.
+
+| Label                | Description             |
+| -------------------- | ----------------------- |
+| `resource_namespace` | The resource namespace. |
+| `mantlebackup`       | The MantleBackup name.  |
+
 ## Development
 
 The following tools should be installed manually.

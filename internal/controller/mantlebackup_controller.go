@@ -2060,16 +2060,29 @@ func (r *MantleBackupReconciler) getPoolAndImageFromStatusPVManifest(backup *man
 }
 
 func (r *MantleBackupReconciler) getNumberOfParts(backup *mantlev1.MantleBackup) (int, *reconcile.Result) {
+	numParts, err := calcNumberOfParts(backup)
+	if err != nil {
+		return 0, reconcile.Failed("%w", err)
+	}
+
+	return numParts, nil
+}
+
+func calcNumberOfParts(backup *mantlev1.MantleBackup) (int, error) {
 	if backup.Status.SnapSize == nil {
-		return 0, reconcile.Failed("failed to get status.snapSize: %s/%s", backup.GetNamespace(), backup.GetName())
+		return 0, fmt.Errorf("failed to get status.snapSize: %s/%s", backup.GetNamespace(), backup.GetName())
 	}
 	if backup.Status.TransferPartSize == nil {
-		return 0, reconcile.Failed("failed to get status.transferPartSize: %s/%s", backup.GetNamespace(), backup.GetName())
+		return 0, fmt.Errorf("failed to get status.transferPartSize: %s/%s", backup.GetNamespace(), backup.GetName())
 	}
 
 	transferPartSize, ok := backup.Status.TransferPartSize.AsInt64()
 	if !ok {
-		return 0, reconcile.Failed("failed to convert transferPartSize to int64: %s/%s: %s",
+		return 0, fmt.Errorf("failed to convert transferPartSize to int64: %s/%s: %s",
+			backup.GetNamespace(), backup.GetName(), backup.Status.TransferPartSize.String())
+	}
+	if transferPartSize <= 0 {
+		return 0, fmt.Errorf("transferPartSize is not positive: %s/%s: %s",
 			backup.GetNamespace(), backup.GetName(), backup.Status.TransferPartSize.String())
 	}
 
