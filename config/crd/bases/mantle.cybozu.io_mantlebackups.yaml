@@ -58,12 +58,12 @@ spec:
           metadata:
             type: object
           spec:
-            description: MantleBackupSpec defines the desired state of MantleBackup
+            description: spec defines the desired state of MantleBackup.
             properties:
               expire:
-                description: '''expire'' specifies the expiration duration of the
-                  backup'
+                description: expire specifies the expiration duration of the backup
                 format: duration
+                minLength: 1
                 type: string
                 x-kubernetes-validations:
                 - message: expire must be >= 1d
@@ -73,13 +73,14 @@ spec:
                 - message: spec.expire is immutable
                   rule: self == oldSelf
               pvc:
-                description: '''pvc'' specifies backup target PVC'
+                description: pvc specifies backup target PVC
+                minLength: 1
                 type: string
               transferCompression:
-                description: '''transferCompression'' is an experimental field that
-                  specifies the compression format used for data transferred from
-                  the primary to the secondary. This field may be removed or changed
-                  in a future release.'
+                description: transferCompression is an experimental field that specifies
+                  the compression format used for data transferred from the primary
+                  to the secondary. This field may be removed or changed in a future
+                  release.
                 pattern: ^(|zstd)$
                 type: string
             required:
@@ -92,10 +93,10 @@ spec:
                 == (has(oldSelf.transferCompression) ? oldSelf.transferCompression
                 : "")'
           status:
-            description: MantleBackupStatus defines the observed state of MantleBackup
+            description: status defines the observed state of MantleBackup.
             properties:
               conditions:
-                description: '''conditions'' specifies current backup conditions'
+                description: conditions specifies current backup conditions
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -151,21 +152,26 @@ spec:
                   - type
                   type: object
                 type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
               createdAt:
-                description: '''createdAt'' specifies the creation date and time'
+                description: createdAt specifies the creation date and time
                 format: date-time
                 type: string
               pvManifest:
-                description: '''pvManifest'' saving backup target PV manifest'
+                description: pvManifest saving backup target PV manifest
+                minLength: 1
                 type: string
               pvcManifest:
-                description: '''pvcManifest'' saving backup target PVC manifests'
+                description: pvcManifest saving backup target PVC manifests
+                minLength: 1
                 type: string
               snapID:
-                description: '''snapID'' indicates SNAPID of `rbd snap ls`'
+                description: snapID indicates SNAPID of `rbd snap ls`
                 type: integer
               snapSize:
-                description: '''snapSize'' indicates SIZE of `rbd snap ls`'
+                description: snapSize indicates SIZE of `rbd snap ls`
                 format: int64
                 type: integer
               transferPartSize:
@@ -173,7 +179,7 @@ spec:
                 - type: integer
                 - type: string
                 description: |-
-                  'transferPartSize' indicates the size of each part of the data transferred
+                  transferPartSize indicates the size of each part of the data transferred
                   from the primary to the secondary.
                   Some jobs read the part size from this field rather than directly from the
                   mantle-controller command-line argument. This ensures that the part size

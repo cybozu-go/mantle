@@ -1,0 +1,49 @@
+# kube-api-linter is built on golangci-lint, so this file uses its configuration format.
+version: "2"
+linters:
+  default: none
+  enable:
+    - kubeapilinter
+  settings:
+    custom:
+      kubeapilinter:
+        type: module
+        settings:
+          linters:
+            disable:
+              - nonpointerstructs # not intended for CRDs
+          lintersConfig:
+            conditions:
+              # Protobuf and patch strategy tags are only for in-tree types.
+              useProtobuf: Forbid
+              usePatchStrategy: Forbid
+            optionalfields:
+              pointers:
+                preference: WhenRequired
+  exclusions:
+    rules:
+      # The following fields were released before kube-api-linter was introduced.
+      # Fixing them would change their Go types.
+      - linters:
+          - kubeapilinter
+        text: "optionalfields: field (MantleBackupSpec|MantleBackupConfigSpec)\\.TransferCompression "
+      - linters:
+          - kubeapilinter
+        text: "optionalfields: field MantleBackupConfigSpec\\.Suspend "
+      - linters:
+          - kubeapilinter
+        text: "optionalfields: field MantleBackupStatus\\.CreatedAt "
+      - linters:
+          - kubeapilinter
+        text: "integers: field MantleBackupStatus\\.SnapID "
+
+      # omitzero would omit an empty spec, and then the API server would accept the object
+      # because spec is optional.
+      - linters:
+          - kubeapilinter
+        text: "optionalfields: field (MantleBackup|MantleBackupConfig|MantleRestore)\\.Spec "
+
+      # An empty status is valid, but making status a pointer is not conventional for CRDs.
+      - linters:
+          - kubeapilinter
+        text: "optionalfields: field (MantleBackup|MantleBackupConfig|MantleRestore)\\.Status "

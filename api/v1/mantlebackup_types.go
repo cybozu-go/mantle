@@ -15,22 +15,26 @@ type MantleBackupSpec struct {
 	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
-	// 'pvc' specifies backup target PVC
-	// +kubebuilder:validation:Required
+	// pvc specifies backup target PVC
+	// +kubebuilder:validation:MinLength=1
+	// +required
 	PVC string `json:"pvc,omitempty"`
 
 	// NOTE: we CANNOT use metav1.Duration for Expire due to an unresolved k8s bug.
 	// See https://github.com/kubernetes/apiextensions-apiserver/issues/56 for the details.
 
-	// 'expire' specifies the expiration duration of the backup
+	// expire specifies the expiration duration of the backup
 	//+kubebuilder:validation:Format:="duration"
 	//+kubebuilder:validation:XValidation:message="expire must be >= 1d",rule="self >= duration('24h')"
 	//+kubebuilder:validation:XValidation:message="expire must be <= 15d",rule="self <= duration('360h')"
 	//+kubebuilder:validation:XValidation:message="spec.expire is immutable",rule="self == oldSelf"
-	Expire string `json:"expire"`
+	// +kubebuilder:validation:MinLength=1
+	// +required
+	Expire string `json:"expire,omitempty"`
 
-	// 'transferCompression' is an experimental field that specifies the compression format used for data transferred from the primary to the secondary. This field may be removed or changed in a future release.
+	// transferCompression is an experimental field that specifies the compression format used for data transferred from the primary to the secondary. This field may be removed or changed in a future release.
 	//+kubebuilder:validation:Pattern=^(|zstd)$
+	// +optional
 	TransferCompression string `json:"transferCompression,omitempty"`
 }
 
@@ -39,28 +43,39 @@ type MantleBackupStatus struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
-	// 'createdAt' specifies the creation date and time
-	CreatedAt metav1.Time `json:"createdAt,omitempty"`
-
-	// 'conditions' specifies current backup conditions
+	// conditions specifies current backup conditions
+	// +listType=map
+	// +listMapKey=type
+	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
-	// 'pvcManifest' saving backup target PVC manifests
+	// createdAt specifies the creation date and time
+	// +optional
+	CreatedAt metav1.Time `json:"createdAt,omitempty"`
+
+	// pvcManifest saving backup target PVC manifests
+	// +kubebuilder:validation:MinLength=1
+	// +optional
 	PVCManifest string `json:"pvcManifest,omitempty"`
-	// 'pvManifest' saving backup target PV manifest
+	// pvManifest saving backup target PV manifest
+	// +kubebuilder:validation:MinLength=1
+	// +optional
 	PVManifest string `json:"pvManifest,omitempty"`
 
-	// 'snapID' indicates SNAPID of `rbd snap ls`
+	// snapID indicates SNAPID of `rbd snap ls`
+	// +optional
 	SnapID *int `json:"snapID,omitempty"`
 
-	// 'snapSize' indicates SIZE of `rbd snap ls`
+	// snapSize indicates SIZE of `rbd snap ls`
+	// +optional
 	SnapSize *int64 `json:"snapSize,omitempty"`
 
-	// 'transferPartSize' indicates the size of each part of the data transferred
+	// transferPartSize indicates the size of each part of the data transferred
 	// from the primary to the secondary.
 	// Some jobs read the part size from this field rather than directly from the
 	// mantle-controller command-line argument. This ensures that the part size
 	// does not change while these jobs for a given MantleBackup are running.
+	// +optional
 	TransferPartSize *resource.Quantity `json:"transferPartSize,omitempty"`
 }
 
@@ -91,10 +106,18 @@ const (
 
 // MantleBackup is the Schema for the mantlebackups API
 type MantleBackup struct {
-	metav1.TypeMeta   `json:",inline"`
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is a standard object metadata.
+	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   MantleBackupSpec   `json:"spec,omitempty"`
+	// spec defines the desired state of MantleBackup.
+	// +optional
+	Spec MantleBackupSpec `json:"spec,omitempty"`
+
+	// status defines the observed state of MantleBackup.
+	// +optional
 	Status MantleBackupStatus `json:"status,omitempty"`
 }
 
