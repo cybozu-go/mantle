@@ -31,6 +31,8 @@ ACTIONLINT_VERSION := v1.7.12
 GHALINT_VERSION := v1.5.6
 # https://github.com/golangci/golangci-lint/releases
 GOLANGCI_LINT_VERSION := v2.14.0
+# https://pkg.go.dev/sigs.k8s.io/kube-api-linter?tab=versions
+KUBE_API_LINTER_VERSION := v0.0.0-20261030144752-d90122c89087
 # https://github.com/cert-manager/cert-manager/releases
 CERT_MANAGER_VERSION := v1.21.2
 
