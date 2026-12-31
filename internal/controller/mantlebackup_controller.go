@@ -52,29 +52,32 @@ import (
 
 const (
 	MantleBackupFinalizerName = "mantlebackup.mantle.cybozu.io/finalizer"
-	backupPVCUIDIndex         = "mantlebackup.pvcUID"
 
+	// The PVC may have been recreated with the same name, so identify it
+	// by its UID instead of its name.
+	backupPVCUIDIndex             = "mantlebackup.pvcUID"
 	labelLocalBackupTargetPVCUID  = "mantle.cybozu.io/local-backup-target-pvc-uid"
 	labelRemoteBackupTargetPVCUID = "mantle.cybozu.io/remote-backup-target-pvc-uid"
-	LabelBackupPriority           = "mantle.cybozu.io/backup-priority"
-	labelBackupPriorityHigh       = "high"
-	MantleBackupConfigUID         = "mantle.cybozu.io/mbc-uid"
-	labelAppNameKey               = "app.kubernetes.io/name"
-	labelComponentKey             = "app.kubernetes.io/component"
-	labelAppNameValue             = "mantle"
-	labelComponentExportData      = "export-data"
-	labelComponentExportJob       = "export-job"
-	labelComponentUploadJob       = "upload-job"
-	labelComponentImportJob       = "import-job"
-	labelComponentVerifyJob       = "verify-job"
-	labelComponentVerifyVolume    = "verify-volume"
-	labelComponentZeroOutJob      = "zeroout-job"
-	labelComponentZeroOutVolume   = "zeroout-volume"
-	annotDiffFrom                 = "mantle.cybozu.io/diff-from"
-	annotDiffTo                   = "mantle.cybozu.io/diff-to"
-	annotRetainIfExpired          = "mantle.cybozu.io/retain-if-expired"
-	annotRetainIfExpiredValue     = "true"
-	annotSyncMode                 = "mantle.cybozu.io/sync-mode"
+
+	LabelBackupPriority         = "mantle.cybozu.io/backup-priority"
+	labelBackupPriorityHigh     = "high"
+	MantleBackupConfigUID       = "mantle.cybozu.io/mbc-uid"
+	labelAppNameKey             = "app.kubernetes.io/name"
+	labelComponentKey           = "app.kubernetes.io/component"
+	labelAppNameValue           = "mantle"
+	labelComponentExportData    = "export-data"
+	labelComponentExportJob     = "export-job"
+	labelComponentUploadJob     = "upload-job"
+	labelComponentImportJob     = "import-job"
+	labelComponentVerifyJob     = "verify-job"
+	labelComponentVerifyVolume  = "verify-volume"
+	labelComponentZeroOutJob    = "zeroout-job"
+	labelComponentZeroOutVolume = "zeroout-volume"
+	annotDiffFrom               = "mantle.cybozu.io/diff-from"
+	annotDiffTo                 = "mantle.cybozu.io/diff-to"
+	annotRetainIfExpired        = "mantle.cybozu.io/retain-if-expired"
+	annotRetainIfExpiredValue   = "true"
+	annotSyncMode               = "mantle.cybozu.io/sync-mode"
 
 	MantleExportJobPrefix     = "mantle-export-"
 	MantleUploadJobPrefix     = "mantle-upload-"
@@ -1530,6 +1533,10 @@ func searchForDiffOriginMantleBackup(
 		if !primaryBackup.IsSnapshotCaptured() || !secondaryBackup.IsSnapshotCaptured() {
 			continue
 		}
+		// Don't choose a MantleBackup with deletionTimestamp as the diff
+		// origin. Otherwise, it's likely that the secondary Mantle
+		// deletes the snapshot while the primary is requesting to add the
+		// `mantle.cybozu.io/diff-to` annotation, and the transfer gets stuck.
 		if !primaryBackup.DeletionTimestamp.IsZero() || !secondaryBackup.DeletionTimestamp.IsZero() {
 			continue
 		}
